@@ -110,6 +110,24 @@ Rules:
 
 cassini-client keeps a byte-for-byte copy in its `contracts/` folder, and a test compares the two when both checkouts sit side by side. The .NET DTO is `Cassini.Api.Ingest.IngestMessage`. `IngestContractTests` round-trips every fixture through it and rejects unknown fields. To change the contract, edit the files here first, then copy them to cassini-client.
 
+### Ingest API
+
+`POST /ingest/messages` is an internal route for cassini-client. Its body is one ingest message v1 (see above). The browser proxy must not forward it; closing that is part of the web-events and compose-integration modules.
+
+| Case | Response |
+|---|---|
+| New key | `201 { rawMessageId, observationId, decodeStatus, outcome: "created" }`. `observationId` is `null` when there is no decoded part. |
+| Same key, same `rawPayload`, same `payloadFormat` and decoder version | `200` with the same IDs, `outcome: "duplicate"`. Nothing is written. |
+| Same key, same `rawPayload`, another decoder version or `payloadFormat` (reprocessing) | `200`, `outcome: "reprocessed"`. The raw message and observation IDs and the event link stay; features and impulses are replaced. An unlinked observation is removed if the new result has no decoded part. |
+| Same key, different `rawPayload` | `409`. Nothing changes. |
+| Reprocessing that would remove an observation linked to an event | `409`. |
+| Body does not match the contract (bad JSON, unknown or missing field, wrong type, naive time, v2 without a result, ...) | `400`. Nothing is stored. |
+
+- `decode_status` is `decoded` when `decoded` is present and `failed` when `decodeError` is present; the original is kept and the reason goes to `decode_error`. It is `raw_only` for `demo_sketch`.
+- The raw message and all derived rows are written in one transaction. A parallel redelivery waits on the unique key (`INSERT … ON CONFLICT DO NOTHING`, then `SELECT … FOR UPDATE`). The result is one raw message and at most one observation.
+- `received_at` is set by the server and is not part of the key. Times are compared with microsecond precision, so `Z` and `+02:00` spellings of the same instant are the same key.
+- The decoder is assumed deterministic per `decoderVersion`: a repeat with the same version is a duplicate even if its `decoded` part differs.
+
 ### Ingest storage (schema `ingest`)
 
 The cassini-client Python database already uses the names `raw_messages`, `observations`, `acoustic`, `impulses` and `v_acoustic`. EF therefore puts the stage-2 tables in a separate PostgreSQL schema, `ingest`, and never creates, migrates or drops the Python tables. A migration test runs against a database that already contains those Python tables and checks they stay unchanged.
