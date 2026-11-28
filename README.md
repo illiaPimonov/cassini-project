@@ -60,3 +60,30 @@ Rules:
 - The review and the zone update are written in one transaction. `observedAt` never changes; `reviewedAt` is assigned by the server.
 - `expectedVersion` must equal the current zone version. Otherwise the API returns **409** with `currentVersion`, and neither the zone nor its history changes. The client should reload the card. Two cards opened at the same version cannot silently overwrite each other.
 - An unknown decision, a missing or non-positive `expectedVersion`, a note longer than 2000 characters or malformed JSON returns 400; an unknown zone returns 404.
+
+## Web (Next.js)
+
+```bash
+cd web
+npm ci
+npm test              # Vitest: components and request logic
+npm run build         # next build (standalone output)
+npx playwright install chromium
+npm run e2e           # Playwright, see below
+```
+
+- The browser calls `/api/*`; the Next.js route `app/api/[...path]` forwards it to `API_URL` (default `http://api:8080`). The URL is read at request time, so one image works in any environment.
+- Leaflet map of Ukraine with the zone layer, a zone card (hypothesis, status, version, review history, decision form), status filter and sort, and rectangle drawing (click two opposite corners) to create a zone. Save errors are shown in the card or form; a 409 shows the conflict and reloads the card.
+- When the map moves, the previous zone request is aborted with `AbortController`, and a late response is discarded so it never replaces the current layer.
+- Tiles come from `NEXT_PUBLIC_TILE_URL` (default OpenStreetMap).
+- The UI text is in English (the specification's Russian empty-state text is shown as "No measurements").
+
+### End-to-end tests
+
+By default `npm run e2e` starts a throwaway PostGIS container and the API (`e2e/backend.sh`, needs Docker and the .NET SDK), builds the web app and runs it on port 3100. To run against an already running stack instead:
+
+```bash
+E2E_BASE_URL=http://localhost:3000 npm run e2e
+```
+
+Tile requests are intercepted with `page.route` and answered with a local stub (`e2e/assets/tile.png`); any other external request is blocked, so the tests never depend on the network.

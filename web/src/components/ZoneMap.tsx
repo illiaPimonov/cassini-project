@@ -1,0 +1,132 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { MapContainer, Polygon, Rectangle, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
+import type { LatLng, LatLngTuple } from "leaflet";
+import { rectangleFromCorners, type Bounds } from "@/lib/bbox";
+import { KIND_LABELS, STATUS_COLORS } from "@/lib/format";
+import type { BboxTuple, ZoneFeature } from "@/lib/types";
+
+export interface ZoneMapProps {
+  zones: ZoneFeature[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onBoundsChange: (bounds: Bounds) => void;
+  drawMode: boolean;
+  onRectangleDrawn: (bbox: BboxTuple) => void;
+  /** Rectangle drawn but not saved yet. */
+  draft: BboxTuple | null;
+}
+
+const UKRAINE_CENTER: LatLngTuple = [48.6, 31.2];
+const UKRAINE_ZOOM = 6;
+const TILE_URL = process.env.NEXT_PUBLIC_TILE_URL ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+/** GeoJSON ring [lng, lat] -> Leaflet [lat, lng] */
+const toLatLngs = (z: ZoneFeature): LatLngTuple[][] =>
+  z.geometry.coordinates.map((ring) => ring.map(([lng, lat]) => [lat, lng] as LatLngTuple));
+
+const bboxToLatLngBounds = ([w, s, e, n]: BboxTuple): [LatLngTuple, LatLngTuple] => [
+  [s, w],
+  [n, e],
+];
+
+function BoundsReporter({ onBoundsChange }: { onBoundsChange: ZoneMapProps["onBoundsChange"] }) {
+  const map = useMap();
+  const report = () => {
+    const b = map.getBounds();
+    onBoundsChange({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
+  };
+  useMapEvents({ moveend: report });
+  // Report the initial view once the map is ready; later views come from moveend.
+  useEffect(() => {
+    map.whenReady(report);
+  }, [map]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+function RectangleDrawer({ active, onDrawn }: { active: boolean; onDrawn: ZoneMapProps["onRectangleDrawn"] }) {
+  const map = useMap();
+  const [first, setFirst] = useState<LatLng | null>(null);
+  const [cursor, setCursor] = useState<LatLng | null>(null);
+
+  useEffect(() => {
+    map.getContainer().classList.toggle("drawing", active);
+    if (!active) {
+      setFirst(null);
+      setCursor(null);
+    }
+  }, [active, map]);
+
+  useMapEvents({
+    click(e) {
+      if (!active) return;
+      if (!first) return setFirst(e.latlng);
+      const bbox = rectangleFromCorners(first, e.latlng);
+      setFirst(null);
+      setCursor(null);
+      if (bbox) onDrawn(bbox);
+    },
+    mousemove(e) {
+      if (active && first) setCursor(e.latlng);
+    },
+  });
+
+  if (!active || !first || !cursor) return null;
+  return (
+    <Rectangle
+      bounds={[
+        [first.lat, first.lng],
+        [cursor.lat, cursor.lng],
+      ]}
+      pathOptions={{ color: "#7c3aed", dashArray: "4 4", interactive: false }}
+    />
+  );
+}
+
+export function ZoneMap({ zones, selectedId, onSelect, onBoundsChange, drawMode, onRectangleDrawn, draft }: ZoneMapProps) {
+  const drawModeRef = useRef(drawMode);
+  drawModeRef.current = drawMode;
+
+  return (
+    <div className="map" role="region" aria-label="Map of Ukraine">
+    <MapContainer center={UKRAINE_CENTER} zoom={UKRAINE_ZOOM} className="map-inner">
+      <TileLayer url={TILE_URL} attribution="&copy; OpenStreetMap contributors" />
+      <BoundsReporter onBoundsChange={onBoundsChange} />
+      <RectangleDrawer active={drawMode} onDrawn={onRectangleDrawn} />
+      {zones.map((z) => {
+        const selected = z.id === selectedId;
+        const color = STATUS_COLORS[z.properties.status];
+        return (
+          <Polygon
+            // Re-create the path when status/selection changes so className and style stay in sync.
+            key={`${z.id}:${z.properties.version}:${selected}`}
+            positions={toLatLngs(z)}
+            // className is read only when Leaflet creates the path, so it is a constructor option, not a style.
+            className={`zone-polygon zone-${z.id} zone-status-${z.properties.status}`}
+            pathOptions={{
+              color,
+              fillColor: color,
+              fillOpacity: selected ? 0.45 : 0.25,
+              weight: selected ? 4 : 2,
+            }}
+            eventHandlers={{
+              click: () => {
+                if (!drawModeRef.current) onSelect(z.id);
+              },
+            }}
+          >
+            <Tooltip sticky>
+              {KIND_LABELS[z.properties.kind]}
+              {z.properties.isDemo ? " (demo)" : ""} · {z.properties.status}
+            </Tooltip>
+          </Polygon>
+        );
+      })}
+      {draft && (
+        <Rectangle bounds={bboxToLatLngBounds(draft)} pathOptions={{ color: "#7c3aed", dashArray: "6 4", interactive: false }} />
+      )}
+    </MapContainer>
+    </div>
+  );
+}
