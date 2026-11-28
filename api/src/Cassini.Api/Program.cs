@@ -1,5 +1,6 @@
 using Cassini.Api.Data;
 using Cassini.Api.Health;
+using Cassini.Api.Zones;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,11 +13,14 @@ if (args.Contains("migrate"))
 builder.Services.AddDbContext<CassiniDbContext>((sp, o) =>
     DatabaseSetup.Configure(o, DatabaseSetup.GetConnectionString(sp.GetRequiredService<IConfiguration>())));
 
+builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadyCheck>("database", tags: ["ready"]);
 
 var app = builder.Build();
 
+app.UseStatusCodePages();
 app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("ready") });
+app.MapZones();
 
 app.Run();
 

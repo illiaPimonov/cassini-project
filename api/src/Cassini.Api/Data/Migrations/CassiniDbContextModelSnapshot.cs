@@ -176,6 +176,10 @@ namespace Cassini.Api.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("hypothesis");
 
+                    b.Property<bool>("IsDemo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_demo");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasColumnType("text")

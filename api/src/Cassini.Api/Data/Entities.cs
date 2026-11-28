@@ -11,6 +11,8 @@ public sealed class Zone
     public DateTimeOffset ObservedAt { get; set; }
     public required string Status { get; set; }
     public int Version { get; set; }
+    /// <summary>Synthetic demonstration zone (seeded), shown with an explicit label.</summary>
+    public bool IsDemo { get; set; }
     public List<Review> Reviews { get; set; } = [];
 }
 
