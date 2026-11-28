@@ -1,0 +1,12 @@
+{
+  "name": "cassini-generator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Replays a reproducible day of synthetic humidity readings into the CASSINI API.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test"
+  }
+}

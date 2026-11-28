@@ -1,5 +1,11 @@
-# CASSINI MVP. Services are added module by module; see README.md.
+# CASSINI MVP demo stack.
+#   docker compose up                              -> map on http://localhost:3000
+#   docker compose --profile demo up generator     -> one synthetic day of humidity readings
+# Start order: db healthy -> migrate (exits 0) -> api ready -> web. Only web is published, on localhost:3000.
 name: cassini
+
+x-api-connection: &api-connection
+  ConnectionStrings__Cassini: "Host=db;Port=5432;Database=${POSTGRES_DB:-cassini};Username=${POSTGRES_USER:-cassini};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}"
 
 services:
   db:
@@ -20,7 +26,68 @@ services:
       timeout: 3s
       retries: 20
       start_period: 10s
-    # No published ports: only web (localhost:3000) is exposed.
+    restart: unless-stopped
+
+  migrate:
+    # Same image as api; applies EF Core migrations once and exits.
+    image: cassini-api:local
+    build: ./api
+    command: ["migrate"]
+    environment:
+      <<: *api-connection
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  api:
+    image: cassini-api:local
+    build: ./api
+    environment:
+      <<: *api-connection
+      ASPNETCORE_ENVIRONMENT: Production
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # Ready = database reachable and schema applied (GET /health/ready).
+      test: ["CMD", "dotnet", "Cassini.Api.dll", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  web:
+    image: cassini-web:local
+    build: ./web
+    environment:
+      API_URL: http://api:8080
+    ports:
+      # localhost only, on both loopback addresses (macOS resolves localhost to ::1 first).
+      - "127.0.0.1:3000:3000"
+      - "[::1]:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  generator:
+    image: cassini-generator:local
+    build: ./generator
+    profiles: ["demo"]
+    environment:
+      API_URL: http://api:8080
+      SESSION_ID: ${DEMO_SESSION_ID:-d3e0c001-0000-4000-8000-000000000001}
+      DEMO_DAY: ${DEMO_DAY:-2026-03-01}
+      # Slow the replay down between batches; observation times stay as generated.
+      REPLAY_DELAY_MS: ${REPLAY_DELAY_MS:-0}
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: "no"
 
 volumes:
   pgdata:

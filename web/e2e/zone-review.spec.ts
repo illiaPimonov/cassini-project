@@ -114,9 +114,12 @@ test("status filter and sort update the layer", async ({ page, request }) => {
   const filtered = page.waitForResponse((r) => r.url().includes("/api/zones?") && r.url().includes("status=rejected"));
   await page.getByLabel("Status").selectOption("rejected");
   await filtered;
+  // On a reused database other demo zones may be rejected too: compare with their current status.
+  for (const id of Object.values(DEMO)) {
+    const zone = await (await request.get(`/api/zones/${id}`)).json();
+    await expect(polygon(page, id)).toHaveCount(zone.properties.status === "rejected" ? 1 : 0);
+  }
   await expect(polygon(page, DEMO.snow)).toBeVisible();
-  await expect(polygon(page, DEMO.water)).toHaveCount(0);
-  await expect(polygon(page, DEMO.vegetation)).toHaveCount(0);
   const items = list.getByRole("button");
   await expect(items.first()).toBeVisible();
   for (const item of await items.all()) await expect(item).toContainText("rejected");

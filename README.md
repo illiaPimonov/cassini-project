@@ -8,14 +8,29 @@ Specification: [docs/cassini-architecture-v2.md](docs/cassini-architecture-v2.md
 
 The project uses `imresamu/postgis:16-3.4`, a multi-arch (amd64 + arm64) build of PostGIS 3.4 on PostgreSQL 16 published by a docker-postgis maintainer. The official `postgis/postgis:16-3.4` is amd64-only and runs under emulation on Apple Silicon. The same image is used by `docker-compose.yml` and by the integration tests (Testcontainers).
 
-## Configuration
-
-The API reads its connection string from the environment only: `ConnectionStrings__Cassini`.
+## Quick start (Docker Compose)
 
 ```bash
-cp .env.example .env   # set your own POSTGRES_PASSWORD
-docker compose up -d db
+cp .env.example .env                          # set your own POSTGRES_PASSWORD
+docker compose up                             # map on http://localhost:3000
+docker compose --profile demo up generator    # one synthetic day of humidity readings
 ```
+
+Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF Core migrations once and exits) -> `api` (ready when `/health/ready` passes) -> `web`. Only `web` is published, on `localhost:3000` (127.0.0.1 and ::1); `api` and `db` are reachable only inside the Compose network. Data lives in the `pgdata` volume and survives `docker compose down && docker compose up` (do not pass `-v`).
+
+The API reads its connection string from the environment only: `ConnectionStrings__Cassini` (Compose builds it from `POSTGRES_*` in `.env`).
+
+### Demo generator
+
+`generator/` is a dependency-free Node.js script (profile `demo`). It waits for the API, creates the session `DEMO_SESSION_ID` (default `d3e0c001-0000-4000-8000-000000000001`) for `DEMO_DAY` (default `2026-03-01`), sends 288 readings, one every 5 minutes, with sequences 1..288 in batches of 96, and closes the session at the end of the day. The values are deterministic, so a re-run sends exactly the same readings and the API counts them as duplicates (`0 accepted, 288 duplicates`). `REPLAY_DELAY_MS` slows the replay down between batches; observation times stay as generated.
+
+```bash
+cd generator && npm test     # node:test, no dependencies
+```
+
+### Verifying the stack
+
+`scripts/verify-compose.sh` checks the Compose acceptance criteria end to end: start order and published ports, three demo zones, the generator run twice (288 readings, no duplicates), a decision surviving `docker compose down && docker compose up`, and the full Playwright suite against `http://localhost:3000`. It never removes the volume.
 
 ## API (.NET)
 
@@ -34,7 +49,7 @@ ConnectionStrings__Cassini="Host=...;Database=cassini;Username=...;Password=..."
 
 To add a migration: `cd api && dotnet tool restore && dotnet ef migrations add <Name> -p src/Cassini.Api -o Data/Migrations`.
 
-`GET /health/ready` returns 200 when the database is reachable and every migration is applied, otherwise 503.
+`GET /health/ready` returns 200 when the database is reachable and every migration is applied, otherwise 503. `Cassini.Api healthcheck` calls it locally and exits 0 or 1; the Docker healthcheck uses it because the runtime image has no curl.
 
 ### Zones
 

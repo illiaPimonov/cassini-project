@@ -4,6 +4,14 @@ using Cassini.Api.Reviews;
 using Cassini.Api.Telemetry;
 using Cassini.Api.Zones;
 
+if (args.Contains("healthcheck"))
+{
+    var port = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS")?.Split(';')[0] ?? "8080";
+    Environment.ExitCode = await HealthProbe.RunAsync(
+        HealthProbe.LocalReadyUri(Environment.GetEnvironmentVariable("ASPNETCORE_URLS"), port));
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 if (args.Contains("migrate"))
