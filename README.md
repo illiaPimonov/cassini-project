@@ -181,6 +181,28 @@ ATT_DEVICE_ID=... ATT_TOKEN=... .venv/bin/python -m cassini_collector run   # li
 - **Decoder version.** `contract.DECODER_VERSION` names the decoding of the pinned upstream `decoder.py`. A test checks the file's hash, so a change upstream fails the test until the version is bumped. The API reprocesses stored messages when the version changes.
 - **Exit codes.** `mock`, `flush` and `backfill` exit with 0 when the queue is empty and 2 when messages are still pending after `--max-wait`.
 
+### History import
+
+`import-history` sends the existing cassini-client PostgreSQL history through the same contract, queue and delivery. It reads `raw_messages` (PG* variables, `--schema`, default `PGSCHEMA` or `public`) over a connection with `default_transaction_read_only=on`. It never calls the upstream `DB()` constructor, which would run `CREATE` and `GRANT`, so the source database is not changed. Each raw row is decoded again by the upstream decoder. Real rows get `sourceSystem: allthingstalk:<ATT_API_HOST>` and mock rows get `cassini-mock`. The source's own key column `platform_ts` becomes `platformAt`.
+
+The report compares source rows and accepted messages per `payload_format` and `simulated`. Here is a real run against a local Cassini.Api with a source schema filled by the upstream `Collector`: 12 mock messages, 1 real v2, 1 real Boolean value and 3 `demo_sketch`.
+
+```
+--- run 1
+payload_format simulated    source  accepted  created  duplicate  rejected  pending
+demo_sketch    false             3         3        3          0         0        0
+v2             false             2         2        2          0         0        0
+v2             true             12        12       12          0         0        0
+total                           17        17       17          0         0        0
+--- run 2 (repeated: nothing new)
+demo_sketch    false             3         3        0          3         0        0
+v2             false             2         2        0          2         0        0
+v2             true             12        12        0         12         0        0
+total                           17        17        0         17         0        0
+```
+
+Exit code 0 means every source row was accepted (`created + duplicate = source`). Exit code 2 means some messages were rejected (they are in `review`) or are still pending (a later run sends them). Real raw rows do not store the Kinéis Device ID; pass `--kineis-device-id` to add it.
+
 `tests/test_restart.py` covers this scenario: the API is down, the collector exits with messages queued, a new collector process flushes after the API is back, and a repeated import changes nothing; each message arrives exactly once. By default it runs against an in-process fake API. Set `CASSINI_API_URL_E2E` to run it against a real Cassini.Api with PostgreSQL.
 
 ## Web (Next.js)

@@ -5,6 +5,7 @@
     python -m cassini_collector review                     # messages the API rejected (400/409)
     python -m cassini_collector backfill [--days 7]        # live: HTTP history only (needs ATT_TOKEN)
     python -m cassini_collector run                        # live: backfill + MQTT (needs ATT_TOKEN)
+    python -m cassini_collector import-history [--schema public] [--json]   # existing Python DB, read-only
 
 Environment: CASSINI_API_URL (default http://localhost:8080), COLLECTOR_QUEUE (default data/outbox.sqlite3),
 CASSINI_CLIENT_DIR (default ../cassini-client), ATT_* as in cassini-client (only for live modes),
@@ -44,6 +45,11 @@ def main(argv=None) -> int:
     b = sub.add_parser("backfill")
     b.add_argument("--days", type=int)
     sub.add_parser("run")
+    h = sub.add_parser("import-history", help="send the cassini-client PostgreSQL history (PG* variables) once more")
+    h.add_argument("--schema", default=os.getenv("PGSCHEMA", "public"))
+    h.add_argument("--max-wait", type=float, default=120)
+    h.add_argument("--kineis-device-id", help="Kinéis Device ID for real messages (the source raw rows do not keep it)")
+    h.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("urllib3").setLevel(logging.WARNING)
@@ -57,6 +63,9 @@ def main(argv=None) -> int:
         for row in outbox.review_rows():
             print(json.dumps({"key": row.key, "status": row.status, "response": row.response}))
         return 0
+    if args.cmd == "import-history":
+        from . import history
+        return history.main(outbox, delivery, args)
     if args.cmd in ("run", "backfill"):
         from . import live  # imports nothing network-related until a live mode is chosen
         pending = live.run(outbox, delivery, mqtt=args.cmd == "run", days=getattr(args, "days", None))

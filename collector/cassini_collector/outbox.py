@@ -116,6 +116,10 @@ class Outbox:
                               (item.key, body, status, response[:4000], self.clock()))
             self.conn.execute("DELETE FROM pending WHERE key = ? AND body = ?", (item.key, body))
 
+    def pending_keys(self) -> set[str]:
+        with self.lock:
+            return {k for (k,) in self.conn.execute("SELECT key FROM pending")}
+
     def pending_count(self) -> int:
         with self.lock:
             return self.conn.execute("SELECT count(*) FROM pending").fetchone()[0]

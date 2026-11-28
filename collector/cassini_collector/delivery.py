@@ -30,6 +30,8 @@ class Delivery:
         self.base_delay_s, self.max_delay_s, self.timeout_s = base_delay_s, max_delay_s, timeout_s
         self.session = requests.Session()
         self.wake = threading.Event()
+        # Optional observer: on_result(item, outcome, http_status or None) after every attempt.
+        self.on_result = None
 
     def delay_for(self, attempts: int) -> float:
         """Delay before the next attempt after `attempts` failed ones; jitter in [0.5, 1] spreads retries."""
@@ -37,20 +39,26 @@ class Delivery:
         return delay * (0.5 + 0.5 * self.jitter())
 
     def send(self, item: Item) -> str:
+        outcome, status = self._send(item)
+        if self.on_result:
+            self.on_result(item, outcome, status)
+        return outcome
+
+    def _send(self, item: Item) -> tuple[str, int | None]:
         try:
             r = self.session.post(self.url, json=item.body, timeout=self.timeout_s)
         except requests.RequestException as e:
             self.outbox.reschedule(item, self.delay_for(item.attempts), f"{type(e).__name__}: {e}")
-            return "retry"
+            return "retry", None
         if 200 <= r.status_code < 300:
             self.outbox.delete(item)
-            return "sent"
+            return "sent", r.status_code
         if r.status_code >= 500 or r.status_code in RETRY_STATUSES:
             self.outbox.reschedule(item, self.delay_for(item.attempts), f"HTTP {r.status_code}: {r.text[:500]}")
-            return "retry"
+            return "retry", r.status_code
         log.warning("message %s rejected with HTTP %s, moved to review: %s", item.key, r.status_code, r.text[:500])
         self.outbox.to_review(item, r.status_code, r.text)
-        return "review"
+        return "review", r.status_code
 
     def deliver_due(self) -> dict[str, int]:
         stats = {"sent": 0, "retry": 0, "review": 0}
