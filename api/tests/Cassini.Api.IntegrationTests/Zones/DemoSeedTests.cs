@@ -23,7 +23,8 @@ public sealed class DemoSeedTests(PostGisFixture pg) : ApiTestBase(pg)
         foreach (var props in features.Select(f => f.GetProperty("properties")))
         {
             Assert.True(props.GetProperty("isDemo").GetBoolean());
-            Assert.StartsWith("[ДЕМО]", props.GetProperty("hypothesis").GetString());
+            Assert.StartsWith("[DEMO] Synthetic data.", props.GetProperty("hypothesis").GetString());
+            Assert.DoesNotMatch(@"\p{IsCyrillic}", props.GetProperty("hypothesis").GetString());
             Assert.Equal("pending", props.GetProperty("status").GetString());
             Assert.Equal(1, props.GetProperty("version").GetInt32());
         }

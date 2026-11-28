@@ -1,5 +1,6 @@
 using Cassini.Api.Data;
 using Cassini.Api.Health;
+using Cassini.Api.Reviews;
 using Cassini.Api.Zones;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,6 +22,7 @@ var app = builder.Build();
 app.UseStatusCodePages();
 app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("ready") });
 app.MapZones();
+app.MapReviews();
 
 app.Run();
 
