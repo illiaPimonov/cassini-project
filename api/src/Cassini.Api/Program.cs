@@ -1,4 +1,5 @@
 using Cassini.Api.Data;
+using Cassini.Api.Events;
 using Cassini.Api.Health;
 using Cassini.Api.Ingest;
 using Cassini.Api.Reviews;
@@ -35,6 +36,7 @@ app.MapZones();
 app.MapReviews();
 app.MapTelemetry();
 app.MapIngest();
+app.MapEvents();
 
 app.Run();
 

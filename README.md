@@ -128,6 +128,18 @@ cassini-client keeps a byte-for-byte copy in its `contracts/` folder, and a test
 - `received_at` is set by the server and is not part of the key. Times are compared with microsecond precision, so `Z` and `+02:00` spellings of the same instant are the same key.
 - The decoder is assumed deterministic per `decoderVersion`: a repeat with the same version is a duplicate even if its `decoded` part differs.
 
+### Events and observations
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/observations[?simulated=&eventId=&unlinked=true&limit=&cursor=]` | Observations, newest measurement interval first: `{ items, nextCursor }`. `limit` is 1 to 200, default 50. `eventId` and `unlinked=true` exclude each other. Each item has `href`, `eventId` (`null` = no event), `simulated`, `sourceSystem`, `payloadFormat`, `decodeStatus`, `interval`, `platformAt`, `impulseTypeName` and `impulseCount`. |
+| GET | `/observations/{id}` | Interval, message time, Kinéis metadata, acoustic features (`null` where not available), impulses, warnings, raw codes and `rawMessage` (origin, `simulated`, format, decode status and error, `rawPayload`). |
+| POST | `/events` | Body `{ "title": "...", "occurredAt": "...", "zoneId": "<uuid, optional>", "note": "..." }`. Returns 201 with the event card and `Location`. An unknown zone returns 400. |
+| PUT | `/events/{id}/observations/{observationId}` | Links an observation to an event: `200 { eventId, observationId, changed }`. Repeating the same link returns `changed: false`. A link to another event returns 409, and the first link stays. Unknown IDs return 404. |
+| GET | `/events/{id}` | Event card: event, zone summary (`null` without a zone) and linked observations in time order, each with `href` to its details. |
+
+An observation belongs to at most one event. Concurrent links are serialized by a row lock; one wins and the others get 409.
+
 ### Ingest storage (schema `ingest`)
 
 The cassini-client Python database already uses the names `raw_messages`, `observations`, `acoustic`, `impulses` and `v_acoustic`. EF therefore puts the stage-2 tables in a separate PostgreSQL schema, `ingest`, and never creates, migrates or drops the Python tables. A migration test runs against a database that already contains those Python tables and checks they stay unchanged.
