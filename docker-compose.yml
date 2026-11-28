@@ -1,7 +1,10 @@
-# CASSINI MVP demo stack.
-#   docker compose up                              -> map on http://localhost:3000
+# CASSINI demo stack: cassini-project + cassini-client.
+#   docker compose up                              -> map on http://localhost:3000, collector sends mock packets
 #   docker compose --profile demo up generator     -> one synthetic day of humidity readings
-# Start order: db healthy -> migrate (exits 0) -> api ready -> web. Only web is published, on localhost:3000.
+#   docker compose up collector                    -> repeat the mock import (same keys, no duplicates)
+# Start order: db healthy -> migrate (exits 0) -> api ready -> web and collector. Only web is published,
+# on localhost:3000; /ingest is reachable only inside the Compose network (the web proxy does not forward it).
+# The collector is built from the cassini-client checkout (CASSINI_CLIENT_DIR, default ../cassini-client).
 name: cassini
 
 x-api-connection: &api-connection
@@ -89,5 +92,44 @@ services:
         condition: service_healthy
     restart: "no"
 
+  collector:
+    image: cassini-collector:local
+    build:
+      # Unchanged upstream cassini-client code is the build context; the collector package comes from this repo.
+      context: ${CASSINI_CLIENT_DIR:-../cassini-client}
+      additional_contexts:
+        collector: ./collector
+      dockerfile_inline: |
+        # syntax=docker/dockerfile:1
+        FROM python:3.12-slim
+        WORKDIR /app
+        ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 CASSINI_CLIENT_DIR=/app/client
+        COPY requirements.txt client/requirements.txt
+        RUN pip install --no-cache-dir -r client/requirements.txt
+        COPY *.py *.json client/
+        COPY --from=collector cassini_collector cassini_collector
+        RUN useradd --uid 10001 collector && mkdir /data && chown collector /data
+        USER collector
+        ENTRYPOINT ["python", "-m", "cassini_collector"]
+    # Default: deterministic mock import, retried while the API is unavailable (up to 10 min), then exit.
+    # Live: COLLECTOR_ARGS=run COLLECTOR_RESTART=unless-stopped ATT_DEVICE_ID=... ATT_TOKEN=... in .env
+    command: ${COLLECTOR_ARGS:-mock --count 20 --seed 1 --start 2026-11-28T00:00:00Z --max-wait 600}
+    environment:
+      CASSINI_API_URL: http://api:8080
+      COLLECTOR_QUEUE: /data/outbox.sqlite3
+      ATT_DEVICE_ID: ${ATT_DEVICE_ID:-mock-device-001}
+      ATT_PAYLOAD_FORMAT: ${ATT_PAYLOAD_FORMAT:-v2}
+      ATT_API_HOST: ${ATT_API_HOST:-verhaert.allthingstalk.io}
+      # Only the collector gets the AllThingsTalk token; mock mode does not need it.
+      ATT_TOKEN: ${ATT_TOKEN:-}
+    volumes:
+      - collector-data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: ${COLLECTOR_RESTART:-no}
+
 volumes:
   pgdata:
+  # Durable delivery queue of the collector: survives restarts and down/up.
+  collector-data:

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "sourceSystem": "allthingstalk",
+  "deviceExternalId": "fixture-device-001",
+  "asset": "payload",
+  "platformAt": "2026-11-28T12:00:00.000Z",
+  "simulated": false,
+  "payloadFormat": "v2",
+  "rawPayload": {
+    "payload": "0102"
+  },
+  "decodeError": {
+    "decoderVersion": "mvp-kineis-v2/1",
+    "message": "expected 20..23 bytes, got 2"
+  }
+}

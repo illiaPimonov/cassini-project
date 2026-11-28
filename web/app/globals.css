@@ -96,3 +96,21 @@ button[aria-pressed="true"] { background: #ede9fe; border-color: #7c3aed; }
 .table-wrap caption { text-align: left; color: var(--muted); padding-bottom: 6px; }
 .table-wrap th, .table-wrap td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); }
 .table-wrap th { position: sticky; top: 0; background: var(--panel); }
+
+/* Events and observations */
+.events-layout { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 16px; padding: 12px 16px; align-items: start; }
+.events-layout .sidebar label, .create-event label { display: block; margin: 8px 0; font-size: 0.9rem; }
+.create-event input, .create-event select, .events-layout select { display: block; width: 100%; margin-top: 2px; }
+.observation-list { list-style: none; padding: 0; margin: 8px 0; }
+.observation-list button { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left; padding: 6px 8px; margin: 2px 0; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; }
+.observation-list button[aria-pressed="true"] { border-color: #2563eb; background: #eff6ff; }
+.badge-synthetic { background: #e0e7ff; color: #3730a3; }
+.badge-real { background: #dcfce7; color: #166534; }
+.observation section { margin-top: 8px; }
+.observation .dl-row { display: contents; }
+.impulses { border-collapse: collapse; font-size: 0.85rem; margin-top: 8px; }
+.impulses th, .impulses td { border-bottom: 1px solid var(--border); padding: 2px 8px; text-align: right; }
+.link-control { display: flex; gap: 8px; align-items: end; }
+.mono { font-family: ui-monospace, monospace; font-size: 0.8rem; }
+.event-page { padding: 12px 16px; max-width: 900px; }
+.notice { font-size: 0.9rem; }

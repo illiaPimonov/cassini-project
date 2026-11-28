@@ -24,6 +24,99 @@ namespace Cassini.Api.Data.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "postgis");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Cassini.Api.Data.AcousticDetails", b =>
+                {
+                    b.Property<Guid>("ObservationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("observation_id");
+
+                    b.Property<bool>("Clipping")
+                        .HasColumnType("boolean")
+                        .HasColumnName("clipping");
+
+                    b.Property<short?>("DualExtraCount")
+                        .HasColumnType("smallint")
+                        .HasColumnName("dual_extra_count");
+
+                    b.Property<short>("EndLevel")
+                        .HasColumnType("smallint")
+                        .HasColumnName("end_level");
+
+                    b.Property<short?>("HighShare")
+                        .HasColumnType("smallint")
+                        .HasColumnName("high_share");
+
+                    b.Property<short>("ImpulseType")
+                        .HasColumnType("smallint")
+                        .HasColumnName("impulse_type");
+
+                    b.Property<string>("ImpulseTypeName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("impulse_type_name");
+
+                    b.Property<short>("LowShare")
+                        .HasColumnType("smallint")
+                        .HasColumnName("low_share");
+
+                    b.Property<short>("MidShare")
+                        .HasColumnType("smallint")
+                        .HasColumnName("mid_share");
+
+                    b.Property<short>("PeakLevel")
+                        .HasColumnType("smallint")
+                        .HasColumnName("peak_level");
+
+                    b.Property<int>("PeakOffsetMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("peak_offset_ms");
+
+                    b.Property<double?>("PeriodicDominantFreqHz")
+                        .HasColumnType("double precision")
+                        .HasColumnName("periodic_dominant_freq_hz");
+
+                    b.Property<int?>("PeriodicFirstPeakOffsetMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("periodic_first_peak_offset_ms");
+
+                    b.Property<short?>("PeriodicImpulseCount")
+                        .HasColumnType("smallint")
+                        .HasColumnName("periodic_impulse_count");
+
+                    b.Property<int?>("PeriodicMeanDurationMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("periodic_mean_duration_ms");
+
+                    b.Property<short?>("PeriodicMeanPeakLevel")
+                        .HasColumnType("smallint")
+                        .HasColumnName("periodic_mean_peak_level");
+
+                    b.Property<int?>("PeriodicMeanPeriodMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("periodic_mean_period_ms");
+
+                    b.Property<short?>("PeriodicPeriodJitter")
+                        .HasColumnType("smallint")
+                        .HasColumnName("periodic_period_jitter");
+
+                    b.Property<short>("StartLevel")
+                        .HasColumnType("smallint")
+                        .HasColumnName("start_level");
+
+                    b.Property<int?>("WidthLeftMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("width_left_ms");
+
+                    b.Property<int?>("WidthRightMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("width_right_ms");
+
+                    b.HasKey("ObservationId")
+                        .HasName("pk_acoustic_details");
+
+                    b.ToTable("acoustic_details", "ingest");
+                });
+
             modelBuilder.Entity("Cassini.Api.Data.Device", b =>
                 {
                     b.Property<Guid>("Id")
@@ -50,6 +143,279 @@ namespace Cassini.Api.Data.Migrations
                         .HasName("pk_devices");
 
                     b.ToTable("devices", (string)null);
+                });
+
+            modelBuilder.Entity("Cassini.Api.Data.FieldEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("title");
+
+                    b.Property<Guid?>("ZoneId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("zone_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_field_events");
+
+                    b.HasIndex("ZoneId")
+                        .HasDatabaseName("ix_field_events_zone_id");
+
+                    b.ToTable("field_events", "ingest");
+                });
+
+            modelBuilder.Entity("Cassini.Api.Data.Impulse", b =>
+                {
+                    b.Property<Guid>("ObservationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("observation_id");
+
+                    b.Property<short>("Seq")
+                        .HasColumnType("smallint")
+                        .HasColumnName("seq");
+
+                    b.Property<int?>("AttackMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("attack_ms");
+
+                    b.Property<int?>("DecayMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("decay_ms");
+
+                    b.Property<double?>("DominantFreqHz")
+                        .HasColumnType("double precision")
+                        .HasColumnName("dominant_freq_hz");
+
+                    b.Property<int?>("DurationMaxMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_max_ms");
+
+                    b.Property<int?>("DurationMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_ms");
+
+                    b.Property<short?>("HighShare")
+                        .HasColumnType("smallint")
+                        .HasColumnName("high_share");
+
+                    b.Property<short?>("LowShare")
+                        .HasColumnType("smallint")
+                        .HasColumnName("low_share");
+
+                    b.Property<short?>("MidShare")
+                        .HasColumnType("smallint")
+                        .HasColumnName("mid_share");
+
+                    b.Property<DateTimeOffset>("PeakAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("peak_at");
+
+                    b.Property<short>("PeakLevel")
+                        .HasColumnType("smallint")
+                        .HasColumnName("peak_level");
+
+                    b.Property<int>("PeakOffsetMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("peak_offset_ms");
+
+                    b.HasKey("ObservationId", "Seq")
+                        .HasName("pk_impulses");
+
+                    b.ToTable("impulses", "ingest");
+                });
+
+            modelBuilder.Entity("Cassini.Api.Data.Observation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Codes")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("codes");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DecoderVersion")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("decoder_version");
+
+                    b.Property<Guid?>("FieldEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_event_id");
+
+                    b.Property<DateTimeOffset>("IntervalEnd")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("interval_end");
+
+                    b.Property<int>("IntervalSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("interval_seconds");
+
+                    b.Property<DateTimeOffset>("IntervalStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("interval_start");
+
+                    b.Property<string>("Kineis")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("kineis");
+
+                    b.Property<DateTimeOffset>("MessageAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("message_at");
+
+                    b.Property<string>("PayloadHex")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("payload_hex");
+
+                    b.Property<Guid>("RawMessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("raw_message_id");
+
+                    b.Property<short>("SensorType")
+                        .HasColumnType("smallint")
+                        .HasColumnName("sensor_type");
+
+                    b.Property<string>("SensorTypeName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("sensor_type_name");
+
+                    b.Property<int>("StartTimeMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("start_time_ms");
+
+                    b.Property<string>("TemplateDataHex")
+                        .HasColumnType("text")
+                        .HasColumnName("template_data_hex");
+
+                    b.Property<short?>("TemplateId")
+                        .HasColumnType("smallint")
+                        .HasColumnName("template_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Warnings")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("warnings");
+
+                    b.HasKey("Id")
+                        .HasName("pk_observations");
+
+                    b.HasIndex("FieldEventId")
+                        .HasDatabaseName("ix_observations_field_event_id");
+
+                    b.HasIndex("IntervalStart")
+                        .HasDatabaseName("ix_observations_interval_start");
+
+                    b.HasIndex("RawMessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_observations_raw_message_id");
+
+                    b.ToTable("observations", "ingest", t =>
+                        {
+                            t.HasCheckConstraint("ck_observations_interval", "interval_end >= interval_start");
+                        });
+                });
+
+            modelBuilder.Entity("Cassini.Api.Data.RawMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Asset")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("asset");
+
+                    b.Property<string>("DecodeError")
+                        .HasColumnType("text")
+                        .HasColumnName("decode_error");
+
+                    b.Property<string>("DecodeStatus")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("decode_status");
+
+                    b.Property<string>("DecoderVersion")
+                        .HasColumnType("text")
+                        .HasColumnName("decoder_version");
+
+                    b.Property<string>("ExternalDeviceId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("external_device_id");
+
+                    b.Property<string>("PayloadFormat")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("payload_format");
+
+                    b.Property<DateTimeOffset>("PlatformAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("platform_at");
+
+                    b.Property<string>("RawPayload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("raw_payload");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<bool>("Simulated")
+                        .HasColumnType("boolean")
+                        .HasColumnName("simulated");
+
+                    b.Property<string>("SourceSystem")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("source_system");
+
+                    b.HasKey("Id")
+                        .HasName("pk_raw_messages");
+
+                    b.HasIndex("SourceSystem", "Simulated", "ExternalDeviceId", "Asset", "PlatformAt")
+                        .IsUnique()
+                        .HasDatabaseName("ux_raw_messages_redelivery_key");
+
+                    b.ToTable("raw_messages", "ingest", t =>
+                        {
+                            t.HasCheckConstraint("ck_raw_messages_decode_status", "decode_status IN ('decoded', 'failed', 'raw_only')");
+
+                            t.HasCheckConstraint("ck_raw_messages_payload_format", "payload_format IN ('v2', 'demo_sketch')");
+                        });
                 });
 
             modelBuilder.Entity("Cassini.Api.Data.Reading", b =>
@@ -210,6 +576,51 @@ namespace Cassini.Api.Data.Migrations
                         .HasDatabaseName("ix_zones_observed_at");
 
                     b.ToTable("zones", (string)null);
+                });
+
+            modelBuilder.Entity("Cassini.Api.Data.AcousticDetails", b =>
+                {
+                    b.HasOne("Cassini.Api.Data.Observation", null)
+                        .WithOne()
+                        .HasForeignKey("Cassini.Api.Data.AcousticDetails", "ObservationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_acoustic_details_observations_observation_id");
+                });
+
+            modelBuilder.Entity("Cassini.Api.Data.FieldEvent", b =>
+                {
+                    b.HasOne("Cassini.Api.Data.Zone", null)
+                        .WithMany()
+                        .HasForeignKey("ZoneId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_field_events_zones_zone_id");
+                });
+
+            modelBuilder.Entity("Cassini.Api.Data.Impulse", b =>
+                {
+                    b.HasOne("Cassini.Api.Data.AcousticDetails", null)
+                        .WithMany()
+                        .HasForeignKey("ObservationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_impulses_acoustic_details_observation_id");
+                });
+
+            modelBuilder.Entity("Cassini.Api.Data.Observation", b =>
+                {
+                    b.HasOne("Cassini.Api.Data.FieldEvent", null)
+                        .WithMany()
+                        .HasForeignKey("FieldEventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_observations_field_events_field_event_id");
+
+                    b.HasOne("Cassini.Api.Data.RawMessage", null)
+                        .WithOne()
+                        .HasForeignKey("Cassini.Api.Data.Observation", "RawMessageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_observations_raw_messages_raw_message_id");
                 });
 
             modelBuilder.Entity("Cassini.Api.Data.Reading", b =>

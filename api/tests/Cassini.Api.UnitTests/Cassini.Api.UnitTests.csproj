@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Canonical ingest contract fixtures, shared with cassini-client. -->
+    <None Include="..\..\..\contracts\**\*.json" LinkBase="contracts" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Cassini.Api\Cassini.Api.csproj" />
   </ItemGroup>
 

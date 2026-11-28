@@ -70,6 +70,39 @@ describe("proxyToApi", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [["ingest", "messages"], "POST"],
+    [["ingest", "messages"], "GET"],
+    [["ingest"], "POST"],
+    [["Ingest", "messages"], "POST"],
+    [["INGEST", "messages"], "PUT"],
+    [["", "ingest", "messages"], "POST"],
+  ])("never forwards the collector-only route /%s (%s)", async (path, method) => {
+    const req = new Request(`http://web:3000/api/${path.join("/")}`, {
+      method,
+      body: method === "GET" ? undefined : "{}",
+      headers: { "content-type": "application/json" },
+    });
+
+    const res = await proxyToApi(req, path, "http://api:8080");
+
+    expect(res.status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("still forwards observations and events", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+
+    await proxyToApi(new Request("http://web:3000/api/observations?unlinked=true"), ["observations"], "http://api:8080");
+    await proxyToApi(new Request("http://web:3000/api/events/e1/observations/o1", { method: "PUT" }),
+      ["events", "e1", "observations", "o1"], "http://api:8080");
+
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([
+      "http://api:8080/observations?unlinked=true",
+      "http://api:8080/events/e1/observations/o1",
+    ]);
+  });
+
   it("percent-encodes other path segments", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 404 }));
 

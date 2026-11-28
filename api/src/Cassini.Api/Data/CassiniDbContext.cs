@@ -46,5 +46,67 @@ public sealed class CassiniDbContext(DbContextOptions<CassiniDbContext> options)
             e.Property(r => r.Data).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
             e.HasOne<Session>().WithMany().HasForeignKey(r => r.SessionId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        ConfigureIngest(b);
+    }
+
+    public DbSet<FieldEvent> FieldEvents => Set<FieldEvent>();
+    public DbSet<RawMessage> RawMessages => Set<RawMessage>();
+    public DbSet<Observation> Observations => Set<Observation>();
+    public DbSet<AcousticDetails> AcousticDetails => Set<AcousticDetails>();
+    public DbSet<Impulse> Impulses => Set<Impulse>();
+
+    /// <summary>Schema of the stage-2 ingest tables, separate from the cassini-client Python tables of the same names.</summary>
+    public const string IngestSchema = "ingest";
+
+    private static void ConfigureIngest(ModelBuilder b)
+    {
+        b.Entity<FieldEvent>(e =>
+        {
+            e.ToTable("field_events", IngestSchema);
+            e.HasOne<Zone>().WithMany().HasForeignKey(f => f.ZoneId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(f => f.ZoneId);
+        });
+
+        b.Entity<RawMessage>(e =>
+        {
+            e.ToTable("raw_messages", IngestSchema, t =>
+            {
+                t.HasCheckConstraint("ck_raw_messages_payload_format", "payload_format IN ('v2', 'demo_sketch')");
+                t.HasCheckConstraint("ck_raw_messages_decode_status", "decode_status IN ('decoded', 'failed', 'raw_only')");
+            });
+            e.Property(r => r.RawPayload).HasColumnType("jsonb");
+            e.HasIndex(r => new { r.SourceSystem, r.Simulated, r.ExternalDeviceId, r.Asset, r.PlatformAt })
+                .IsUnique()
+                .HasDatabaseName("ux_raw_messages_redelivery_key");
+        });
+
+        b.Entity<Observation>(e =>
+        {
+            e.ToTable("observations", IngestSchema, t => t.HasCheckConstraint(
+                "ck_observations_interval", "interval_end >= interval_start"));
+            e.Property(o => o.Warnings).HasColumnType("jsonb");
+            e.Property(o => o.Codes).HasColumnType("jsonb");
+            e.Property(o => o.Kineis).HasColumnType("jsonb");
+            e.HasOne<RawMessage>().WithOne().HasForeignKey<Observation>(o => o.RawMessageId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(o => o.RawMessageId).IsUnique();
+            e.HasOne<FieldEvent>().WithMany().HasForeignKey(o => o.FieldEventId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(o => o.FieldEventId);
+            e.HasIndex(o => o.IntervalStart);
+        });
+
+        b.Entity<AcousticDetails>(e =>
+        {
+            e.ToTable("acoustic_details", IngestSchema);
+            e.HasKey(a => a.ObservationId);
+            e.HasOne<Observation>().WithOne().HasForeignKey<AcousticDetails>(a => a.ObservationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Impulse>(e =>
+        {
+            e.ToTable("impulses", IngestSchema);
+            e.HasKey(i => new { i.ObservationId, i.Seq });
+            e.HasOne<AcousticDetails>().WithMany().HasForeignKey(i => i.ObservationId).OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }

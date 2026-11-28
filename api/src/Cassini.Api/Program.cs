@@ -1,5 +1,7 @@
 using Cassini.Api.Data;
+using Cassini.Api.Events;
 using Cassini.Api.Health;
+using Cassini.Api.Ingest;
 using Cassini.Api.Reviews;
 using Cassini.Api.Telemetry;
 using Cassini.Api.Zones;
@@ -33,6 +35,8 @@ app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("r
 app.MapZones();
 app.MapReviews();
 app.MapTelemetry();
+app.MapIngest();
+app.MapEvents();
 
 app.Run();
 

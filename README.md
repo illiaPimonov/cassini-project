@@ -10,13 +10,29 @@ The project uses `imresamu/postgis:16-3.4`, a multi-arch (amd64 + arm64) build o
 
 ## Quick start (Docker Compose)
 
-```bash
-cp .env.example .env                          # set your own POSTGRES_PASSWORD
-docker compose up                             # map on http://localhost:3000
-docker compose --profile demo up generator    # one synthetic day of humidity readings
+Both projects are checked out side by side:
+
+```
+~/cassini-project   this repository: API, web, collector/, docker-compose.yml
+~/cassini-client    git clone https://github.com/Cobak171717/cassini-client   (unchanged upstream code)
 ```
 
-Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF Core migrations once and exits) -> `api` (ready when `/health/ready` passes) -> `web`. Only `web` is published, on `localhost:3000` (127.0.0.1 and ::1); `api` and `db` are reachable only inside the Compose network. Data lives in the `pgdata` volume and survives `docker compose down && docker compose up` (do not pass `-v`).
+```bash
+cp .env.example .env                          # set your own POSTGRES_PASSWORD
+docker compose up                             # map on http://localhost:3000; the collector sends 20 mock packets
+docker compose --profile demo up generator    # one synthetic day of humidity readings
+docker compose up collector                   # repeat the mock import: same keys, no duplicates
+```
+
+Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF Core migrations once and exits) -> `api` (ready when `/health/ready` passes) -> `web` and `collector`. Only `web` is published, on `localhost:3000` (127.0.0.1 and ::1); `api` and `db` are reachable only inside the Compose network. Data lives in the `pgdata` volume and survives `docker compose down && docker compose up` (do not pass `-v`).
+
+### Collector service
+
+- **Build.** `collector` is built with the cassini-client checkout as its build context (`CASSINI_CLIENT_DIR`, default `../cassini-client`). The `collector/` package of this repository is added through `additional_contexts`, and the upstream files are copied unchanged.
+- **Mock mode (default).** It runs `mock --count 20 --seed 1 --start 2026-11-28T00:00:00Z --max-wait 600`. The 20 synthetic packets have deterministic keys. Delivery is retried while the API is unavailable, and the service exits when the queue is empty. No AllThingsTalk token is needed.
+- **Live mode.** Set `COLLECTOR_ARGS=run`, `COLLECTOR_RESTART=unless-stopped`, `ATT_DEVICE_ID` and `ATT_TOKEN` in `.env`. Only the `collector` service receives `ATT_TOKEN`.
+- **Queue.** The durable queue lives in the `collector-data` volume, so messages that were not delivered survive a restart.
+- **Write route.** `POST /ingest/messages` is reachable only inside the Compose network: `api` is not published, and the web proxy answers 404 for `/api/ingest/*`.
 
 The API reads its connection string from the environment only: `ConnectionStrings__Cassini` (Compose builds it from `POSTGRES_*` in `.env`).
 
@@ -30,7 +46,50 @@ cd generator && npm test     # node:test, no dependencies
 
 ### Verifying the stack
 
-`scripts/verify-compose.sh` checks the Compose acceptance criteria end to end: start order and published ports, three demo zones, the generator run twice (288 readings, no duplicates), a decision surviving `docker compose down && docker compose up`, and the full Playwright suite against `http://localhost:3000`. It never removes the volume.
+`scripts/verify-compose.sh` checks the Compose acceptance criteria end to end. It never removes the volume. The checks are:
+- start order and published ports;
+- three demo zones;
+- the generator run twice (288 readings, no duplicates);
+- a decision surviving `docker compose down && docker compose up`;
+- the collector: 20 synthetic observations, a repeated import with no duplicates, `/api/ingest` closed, `ATT_TOKEN` only in `collector`, an event link surviving `down && up`;
+- the full Playwright suite against `http://localhost:3000`.
+
+Real output of the last run (2026-11-28, macOS arm64, Docker Desktop):
+
+```
+PASS stack is up; migrate exited 0; api and web are healthy
+PASS only web is published, on localhost:3000 (127.0.0.1 and ::1)
+PASS map page renders and the API returns 3 demo zones in Ukraine
+Session closed at 2026-03-02T00:00:00Z. Total: 288 readings, 0 accepted, 288 duplicates.
+PASS 288 readings, 5-minute steps, sequences 1..288; the re-run added nothing
+PASS decision 'confirmed' (version 6) survived down && up
+PASS docker compose up delivered 20 synthetic observations through the collector
+PASS repeated import: queue empty, nothing rejected, still 20 observations
+PASS /ingest is not reachable from outside (proxy 404, api unpublished); ATT_TOKEN only reaches collector
+PASS event link survived down && up; collector re-run after restart added nothing
+  10 passed (6.5s)
+PASS full e2e passed against docker compose
+```
+
+The generator line shows duplicates because the volume already held that day from earlier runs. The collector restart scenario was also checked by hand in Compose:
+1. With `api` stopped, `docker compose run --rm --no-deps collector mock --count 3 ...` printed `{"pending": 3, "review": 0}`.
+2. After `api` became healthy, a new `collector flush` process using the same queue volume printed `{"pending": 0, "review": 0}`.
+3. A repeated import also printed `{"pending": 0, "review": 0}`.
+4. The API then held exactly 3 observations from 3 distinct raw messages for that device.
+
+### Stage 2 test results (2026-11-28)
+
+| Suite | Command | Result |
+|---|---|---|
+| .NET unit | `dotnet test api/tests/Cassini.Api.UnitTests` | 186 passed |
+| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 166 passed |
+| Web unit (Vitest) | `cd web && npm test` | 17 files, 100 tests passed |
+| Web build | `cd web && npm run build` | ok |
+| Playwright, local backend | `cd web && npx playwright test` | 10 passed (3 events, 7 stage 1) |
+| Playwright, against Compose | `E2E_BASE_URL=http://localhost:3000 npx playwright test` | 10 passed |
+| Collector (Python 3.12, throw-away PostgreSQL 16) | `cd collector && .venv/bin/python -m pytest -q tests` | 39 passed, 2 skipped (real-API variants) |
+| Collector against a real Cassini.Api | `CASSINI_API_URL_E2E=... pytest tests/test_history.py tests/test_restart.py` | 8 passed |
+| Compose | `scripts/verify-compose.sh` | all PASS (above) |
 
 ## API (.NET)
 
@@ -93,6 +152,118 @@ Rules:
 - A batch is one transaction. Repeating a reading with the same `sequence` and identical content is safe and counted as a duplicate; the same `sequence` with a different `observedAt`, `value` or `data` returns 409 and nothing from the batch is stored. `data` is compared as JSON, so key order does not matter.
 - `receivedAt` is assigned by the server; `observedAt` comes from the source. Times are stored with microsecond precision.
 
+### Ingest contract (cassini-client → API)
+
+[`contracts/ingest-message.v1.schema.json`](contracts/ingest-message.v1.schema.json) is the canonical JSON Schema (draft 2020-12) of one message that [cassini-client](https://github.com/Cobak171717/cassini-client) sends to `POST /ingest/messages`. Example messages live in [`contracts/fixtures/`](contracts/fixtures):
+
+| Fixture | What it shows |
+|---|---|
+| `mock_v2.json` | Synthetic (`simulated: true`) protocol v2 acoustic payload with a dual impulse block, Kinéis metadata and `null` for values the decoder cannot determine. |
+| `demo_sketch.json` | Packet in `demo_sketch` format: raw payload only, no `decoded` part. |
+| `decode_error.json` | Correctly delivered v2 message the decoder rejected: original `rawPayload` plus `decodeError`. |
+
+- The redelivery key is `(sourceSystem, simulated, deviceExternalId, asset, platformAt)`. Reception time and random IDs are not part of it.
+- `rawPayload` is the asset value exactly as the platform delivered it (the content of `value` on MQTT or `data` on HTTP history), so both transports produce the same message.
+- With `payloadFormat: v2` exactly one of `decoded` / `decodeError` is present. `demo_sketch` has neither.
+- The measurement interval (`decoded.interval`) is separate from the platform time (`platformAt`). Levels and spectral shares are raw codes. Field suffixes `Ms` and `Hz` give units where the decoder defines them.
+
+The collector (`collector/`, see below) builds these messages and its tests check them against the canonical schema and fixtures here. The .NET DTO is `Cassini.Api.Ingest.IngestMessage`; `IngestContractTests` round-trips every fixture through it and rejects unknown fields.
+
+### Ingest API
+
+`POST /ingest/messages` is an internal route for cassini-client. Its body is one ingest message v1 (see above). The browser proxy must not forward it; closing that is part of the web-events and compose-integration modules.
+
+| Case | Response |
+|---|---|
+| New key | `201 { rawMessageId, observationId, decodeStatus, outcome: "created" }`. `observationId` is `null` when there is no decoded part. |
+| Same key, same `rawPayload`, same `payloadFormat` and decoder version | `200` with the same IDs, `outcome: "duplicate"`. Nothing is written. |
+| Same key, same `rawPayload`, another decoder version or `payloadFormat` (reprocessing) | `200`, `outcome: "reprocessed"`. The raw message and observation IDs and the event link stay; features and impulses are replaced. An unlinked observation is removed if the new result has no decoded part. |
+| Same key, different `rawPayload` | `409`. Nothing changes. |
+| Reprocessing that would remove an observation linked to an event | `409`. |
+| Body does not match the contract (bad JSON, unknown or missing field, wrong type, naive time, v2 without a result, ...) | `400`. Nothing is stored. |
+
+- `decode_status` is `decoded` when `decoded` is present and `failed` when `decodeError` is present; the original is kept and the reason goes to `decode_error`. It is `raw_only` for `demo_sketch`.
+- The raw message and all derived rows are written in one transaction. A parallel redelivery waits on the unique key (`INSERT … ON CONFLICT DO NOTHING`, then `SELECT … FOR UPDATE`). The result is one raw message and at most one observation.
+- `received_at` is set by the server and is not part of the key. Times are compared with microsecond precision, so `Z` and `+02:00` spellings of the same instant are the same key.
+- The decoder is assumed deterministic per `decoderVersion`: a repeat with the same version is a duplicate even if its `decoded` part differs.
+
+### Events and observations
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/observations[?simulated=&eventId=&unlinked=true&limit=&cursor=]` | Observations, newest measurement interval first: `{ items, nextCursor }`. `limit` is 1 to 200, default 50. `eventId` and `unlinked=true` exclude each other. Each item has `href`, `eventId` (`null` = no event), `simulated`, `sourceSystem`, `payloadFormat`, `decodeStatus`, `interval`, `platformAt`, `impulseTypeName` and `impulseCount`. |
+| GET | `/observations/{id}` | Interval, message time, Kinéis metadata, acoustic features (`null` where not available), impulses, warnings, raw codes and `rawMessage` (origin, `simulated`, format, decode status and error, `rawPayload`). |
+| POST | `/events` | Body `{ "title": "...", "occurredAt": "...", "zoneId": "<uuid, optional>", "note": "..." }`. Returns 201 with the event card and `Location`. An unknown zone returns 400. |
+| PUT | `/events/{id}/observations/{observationId}` | Links an observation to an event: `200 { eventId, observationId, changed }`. Repeating the same link returns `changed: false`. A link to another event returns 409, and the first link stays. Unknown IDs return 404. |
+| GET | `/events/{id}` | Event card: event, zone summary (`null` without a zone) and linked observations in time order, each with `href` to its details. |
+
+An observation belongs to at most one event. Concurrent links are serialized by a row lock; one wins and the others get 409.
+
+### Ingest storage (schema `ingest`)
+
+The cassini-client Python database already uses the names `raw_messages`, `observations`, `acoustic`, `impulses` and `v_acoustic`. EF therefore puts the stage-2 tables in a separate PostgreSQL schema, `ingest`, and never creates, migrates or drops the Python tables. A migration test runs against a database that already contains those Python tables and checks they stay unchanged.
+
+| Table | Key and constraints |
+|---|---|
+| `ingest.field_events` | `id` uuid. `zone_id` is nullable, FK → `zones`, indexed. Also `title`, `occurred_at`, `note`. |
+| `ingest.raw_messages` | `id` uuid. Redelivery key `UNIQUE (source_system, simulated, external_device_id, asset, platform_at)`. `raw_payload` is jsonb. `payload_format` is `v2` or `demo_sketch`. `decode_status` is `decoded`, `failed` or `raw_only`; it comes with `decode_error` and `decoder_version`. `received_at` is set by the server. |
+| `ingest.observations` | `id` uuid. `raw_message_id` is `UNIQUE`, FK → `raw_messages`. `field_event_id` is nullable, FK → `field_events`, indexed. The measurement interval (`interval_start <= interval_end`) is stored apart from the message time (`message_at`) and the platform time (`raw_messages.platform_at`). Decoder warnings, raw codes and Kinéis metadata are jsonb. |
+| `ingest.acoustic_details` | PK and FK `observation_id` → `observations` (cascade). Values the decoder cannot determine are stored as `NULL`. |
+| `ingest.impulses` | PK `(observation_id, seq)`, FK → `acoustic_details` (cascade). |
+
+Every foreign key is covered by an index; a test checks this. `raw_messages.external_device_id` keeps the source platform's device ID as text. It is not mapped to `devices`: that table registers humidity test sensors with a unit, which is a different kind of device.
+
+## Collector (Python, `collector/`)
+
+The collector connects [cassini-client](https://github.com/Cobak171717/cassini-client) to the API. It imports the **unchanged** upstream `decoder.py` and `att_client.py` from a neighbouring checkout and never edits them. Then it sends every message through a durable local queue to `POST /ingest/messages`.
+
+```
+~/cassini-project   this repository (collector/ lives here)
+~/cassini-client    git clone https://github.com/Cobak171717/cassini-client  (read-only for the collector)
+```
+
+`CASSINI_CLIENT_DIR` overrides the checkout path; the default is `../cassini-client`.
+
+```sh
+cd collector
+uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt   # or python3.12 -m venv + pip
+CASSINI_API_URL=http://localhost:8080 .venv/bin/python -m cassini_collector mock --count 20   # synthetic, no ATT_TOKEN
+.venv/bin/python -m cassini_collector flush --max-wait 60   # deliver what is still queued
+.venv/bin/python -m cassini_collector review                # messages the API rejected
+ATT_DEVICE_ID=... ATT_TOKEN=... .venv/bin/python -m cassini_collector run   # live: HTTP backfill + MQTT
+.venv/bin/python -m pytest -q tests
+```
+
+- **Pipeline.** The upstream `split_message` and `decoder.py` run first; `cassini_collector.contract` then turns the result into ingest message v1. Live mode drives the upstream `AttApi` and `run_mqtt` with the collector's `handle`, so MQTT and HTTP history give the same message and key.
+- **Queue.** The queue is a SQLite file (`COLLECTOR_QUEUE`, default `data/outbox.sqlite3`, WAL, `synchronous=FULL`). A message is deleted only after a 2xx. Network errors, 5xx, 408 and 429 are retried with exponential backoff (`COLLECTOR_BASE_DELAY_S` × 2^attempts, capped at `COLLECTOR_MAX_DELAY_S`, with jitter). 400, 409 and other 4xx move to the `review` table and are not retried. Restarting the collector resumes from the same file.
+- **Mock mode.** Mock messages are synthetic (`simulated: true`, `sourceSystem: cassini-mock`) and deterministic: the same `--seed`, `--start` and `--step` give the same keys, so repeating the import creates no duplicates. Mock mode needs no `ATT_TOKEN`; live modes still exit without one. Real messages use `sourceSystem: allthingstalk:<ATT_API_HOST>`.
+- **Decoder version.** `contract.DECODER_VERSION` names the decoding of the pinned upstream `decoder.py`. A test checks the file's hash, so a change upstream fails the test until the version is bumped. The API reprocesses stored messages when the version changes.
+- **Exit codes.** `mock`, `flush` and `backfill` exit with 0 when the queue is empty and 2 when messages are still pending after `--max-wait`.
+
+### History import
+
+`import-history` sends the existing cassini-client PostgreSQL history through the same contract, queue and delivery. It reads `raw_messages` (PG* variables, `--schema`, default `PGSCHEMA` or `public`) over a connection with `default_transaction_read_only=on`. It never calls the upstream `DB()` constructor, which would run `CREATE` and `GRANT`, so the source database is not changed. Each raw row is decoded again by the upstream decoder. Real rows get `sourceSystem: allthingstalk:<ATT_API_HOST>` and mock rows get `cassini-mock`. The source's own key column `platform_ts` becomes `platformAt`.
+
+The report compares source rows and accepted messages per `payload_format` and `simulated`. Here is a real run against a local Cassini.Api with a source schema filled by the upstream `Collector`: 12 mock messages, 1 real v2, 1 real Boolean value and 3 `demo_sketch`.
+
+```
+--- run 1
+payload_format simulated    source  accepted  created  duplicate  rejected  pending
+demo_sketch    false             3         3        3          0         0        0
+v2             false             2         2        2          0         0        0
+v2             true             12        12       12          0         0        0
+total                           17        17       17          0         0        0
+--- run 2 (repeated: nothing new)
+demo_sketch    false             3         3        0          3         0        0
+v2             false             2         2        0          2         0        0
+v2             true             12        12        0         12         0        0
+total                           17        17        0         17         0        0
+```
+
+Exit code 0 means every source row was accepted (`created + duplicate = source`). Exit code 2 means some messages were rejected (they are in `review`) or are still pending (a later run sends them). Real raw rows do not store the Kinéis Device ID; pass `--kineis-device-id` to add it.
+
+`tests/test_restart.py` covers this scenario: the API is down, the collector exits with messages queued, a new collector process flushes after the API is back, and a repeated import changes nothing; each message arrives exactly once. By default it runs against an in-process fake API. Set `CASSINI_API_URL_E2E` to run it against a real Cassini.Api with PostgreSQL.
+
 ## Web (Next.js)
 
 ```bash
@@ -108,8 +279,17 @@ npm run e2e           # Playwright, see below
 - Leaflet map of Ukraine with the zone layer, a zone card (hypothesis, status, version, review history, decision form), status filter and sort, and rectangle drawing (click two opposite corners) to create a zone. Save errors are shown in the card or form; a 409 shows the conflict and reloads the card.
 - When the map moves, the previous zone request is aborted with `AbortController`, and a late response is discarded so it never replaces the current layer.
 - The **Telemetry** tab (`/telemetry`) shows one session at a time: choose a session and a `[From, To)` window in UTC (by default the whole session). One request loads every reading of the window (following `nextCursor`), and the chart, the table and the min / max / average panel all render that same list with the same bounds. An empty selection shows "No measurements".
+- The **Events** tab (`/events`) lists observations, newest first, with a filter: all, only those without an event, synthetic only or real only. The previous list request is aborted when the filter changes. Each row shows the origin badge (`synthetic` or `real`) and the event, or "No event". Selecting a row opens the observation:
+  - origin: source, device and asset, format, decode status (with the error if any), decoder version, platform time;
+  - the measurement interval;
+  - acoustic features (`—` where not available);
+  - the impulses table.
+
+  An unlinked observation can be linked to an event. A 409 (already linked elsewhere) shows the conflict and re-reads the observation. The tab also has a form that creates a test event, with an optional zone (the demo zones are offered).
+- The event card (`/events/{id}`) shows the event, its zone summary ("No zone" without one) and the full details of every linked observation. There is no audio player, because packets carry acoustic features, not recordings.
+- The proxy never forwards `/api/ingest/*`: it returns 404 in any letter case, with or without empty segments. Only the collector writes, from inside the Compose network.
 - Tiles come from `NEXT_PUBLIC_TILE_URL` (default OpenStreetMap).
-- The UI text is in English (the specification's Russian empty-state text is shown as "No measurements").
+- The UI text is in English. The specification's Russian strings are shown as "No measurements" (Нет измерений), "No event" (Без события), and the badges `synthetic` / `real` (синтетический / реальный).
 
 ### End-to-end tests
 
@@ -120,3 +300,8 @@ E2E_BASE_URL=http://localhost:3000 npm run e2e
 ```
 
 Tile requests are intercepted with `page.route` and answered with a local stub (`e2e/assets/tile.png`); any other external request is blocked, so the tests never depend on the network.
+
+`e2e/events.spec.ts` covers the events flow. Synthetic packets cannot go through the browser proxy, so the test posts them straight to the API: the throwaway API of `e2e/backend.sh`, or `E2E_API_URL` if set. Against a Compose stack without `E2E_API_URL` it uses an unlinked synthetic observation the collector delivered, and skips if there is none. The tests check three things:
+- the proxy answers 404 for `/api/ingest/messages`;
+- create an event for the demo water zone, link a synthetic observation, open the card after a reload and see its origin, features and impulses;
+- an observation without an event is shown as "No event".

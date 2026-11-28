@@ -1,0 +1,9 @@
+# Upstream cassini-client dependencies (att_client.py, db.py, decoder.py are imported from its checkout)
+paho-mqtt==2.2.0
+requests==2.34.2
+python-dotenv==1.2.4
+psycopg[binary]==3.3.9
+# Collector tests
+pytest==9.2.0
+jsonschema==4.26.0
+pytest-timeout==2.4.0

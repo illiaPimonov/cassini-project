@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verifies the compose-demo acceptance criteria against the real Docker Compose stack.
-# Needs Docker, Node.js and curl; run from the repository root with a .env file present.
+# Needs Docker, Node.js and curl; run from the repository root with a .env file present and the
+# cassini-client checkout next to it (or CASSINI_CLIENT_DIR).
 # It never deletes the pgdata volume (`down` without -v).
 set -euo pipefail
 
@@ -52,6 +53,37 @@ after=$(curl -fsS "$BASE/api/zones/$VEGETATION" | json '`${d.properties.status} 
 [[ "$after" == "$decision $((version + 1))" ]] || fail "after restart got '$after', expected '$decision $((version + 1))'"
 pass "decision '$decision' (version $((version + 1))) survived down && up"
 
-echo "== 4. full Playwright e2e against the running stack"
+echo "== 4. collector (mock mode, cassini-client from \${CASSINI_CLIENT_DIR:-../cassini-client})"
+WATER=d3e0a001-0000-4000-8000-000000000002
+[[ "$(docker compose ps -a collector --format '{{.State}} {{.ExitCode}}')" == "exited 0" ]] || fail "collector did not exit 0"
+mock() { curl -fsS "$BASE/api/observations?simulated=true&limit=200" | json \
+  'd.items.filter(o=>o.sourceSystem==="cassini-mock"&&o.deviceExternalId==="mock-device-001").length'; }
+[[ "$(mock)" == 20 ]] || fail "expected 20 synthetic observations from the collector, got $(mock)"
+pass "docker compose up delivered 20 synthetic observations through the collector"
+
+again=$(docker compose up collector --no-log-prefix 2>/dev/null | grep -E '"pending"')
+[[ "$again" == '{"pending": 0, "review": 0}' ]] || fail "repeated collector run: $again"
+[[ "$(mock)" == 20 ]] || fail "repeated import created duplicates: $(mock)"
+pass "repeated import: queue empty, nothing rejected, still 20 observations"
+
+status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/ingest/messages" -H 'content-type: application/json' -d '{}')
+[[ "$status" == 404 ]] || fail "POST /api/ingest/messages through the web proxy returned $status"
+holders=$(docker compose config --format json | json \
+  'Object.entries(d.services).filter(([,s])=>s.environment&&"ATT_TOKEN" in s.environment).map(([n])=>n).join()')
+[[ "$holders" == collector ]] || fail "ATT_TOKEN is passed to: $holders"
+pass "/ingest is not reachable from outside (proxy 404, api unpublished); ATT_TOKEN only reaches collector"
+
+event=$(curl -fsS -X POST "$BASE/api/events" -H 'content-type: application/json' \
+  -d "{\"title\":\"verify-compose\",\"occurredAt\":\"2026-11-28T00:00:00Z\",\"zoneId\":\"$WATER\"}" | json 'd.id')
+obs=$(curl -fsS "$BASE/api/observations?simulated=true&unlinked=true&limit=1" | json 'd.items[0].id')
+curl -fsS -X PUT "$BASE/api/events/$event/observations/$obs" >/dev/null || fail "linking failed"
+docker compose down >/dev/null 2>&1
+docker compose up -d --wait >/dev/null 2>&1 || fail "docker compose up after down failed"
+linked=$(curl -fsS "$BASE/api/events/$event" | json 'd.observations.map(o=>o.id).join()')
+[[ "$linked" == "$obs" ]] || fail "after restart event $event has '$linked', expected '$obs'"
+[[ "$(mock)" == 20 ]] || fail "after restart: $(mock) synthetic observations"
+pass "event link survived down && up; collector re-run after restart added nothing"
+
+echo "== 5. full Playwright e2e against the running stack"
 (cd web && E2E_BASE_URL=http://localhost:3000 npx playwright test --reporter=line) || fail "e2e against compose failed"
 pass "full e2e passed against docker compose"
