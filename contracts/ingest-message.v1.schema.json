@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/illiaPimonov/cassini-project/contracts/ingest-message.v1.schema.json",
+  "title": "Cassini ingest message v1",
+  "description": "One platform message sent by cassini-client to POST /ingest/messages. The redelivery key is (sourceSystem, simulated, deviceExternalId, asset, platformAt); reception time and random IDs are not part of it. rawPayload is the asset value exactly as the platform delivered it (the content of 'value' on MQTT or 'data' on HTTP history), so both transports produce the same message.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "sourceSystem", "deviceExternalId", "asset", "platformAt", "simulated", "payloadFormat", "rawPayload"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "sourceSystem": {
+      "description": "Namespace of the source, e.g. 'allthingstalk' for the real platform or 'cassini-mock' for the mock generator.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._:/-]{0,99}$"
+    },
+    "deviceExternalId": { "description": "Device ID on the source platform.", "type": "string", "minLength": 1, "maxLength": 200 },
+    "asset": { "description": "Asset (channel) name on the source platform.", "type": "string", "minLength": 1, "maxLength": 200 },
+    "platformAt": { "description": "Platform timestamp of the message ('at'), UTC.", "$ref": "#/$defs/timestamp" },
+    "simulated": { "description": "true for mock or synthetic data, false for messages from a real device.", "type": "boolean" },
+    "payloadFormat": {
+      "description": "v2 = protocol_mvp_tree_bits_kineis_v2, decoded by the client; demo_sketch = stored raw only, never decoded.",
+      "enum": ["v2", "demo_sketch"]
+    },
+    "rawPayload": { "description": "Asset value as received, any JSON value, stored without changes." },
+    "decoded": { "$ref": "#/$defs/decoded" },
+    "decodeError": { "$ref": "#/$defs/decodeError" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "payloadFormat": { "const": "demo_sketch" } } },
+      "then": { "properties": { "decoded": false, "decodeError": false } }
+    },
+    {
+      "if": { "properties": { "payloadFormat": { "const": "v2" } } },
+      "then": { "oneOf": [{ "required": ["decoded"] }, { "required": ["decodeError"] }] }
+    }
+  ],
+  "$defs": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "nullableTimestamp": { "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] },
+    "code": { "description": "Raw integer code from the payload, scale not defined by the decoder.", "type": "integer", "minimum": 0 },
+    "nullableCode": { "type": ["integer", "null"], "minimum": 0 },
+    "ms": { "description": "Milliseconds.", "type": "integer", "minimum": 0 },
+    "nullableMs": { "type": ["integer", "null"], "minimum": 0 },
+    "share": { "description": "Spectral share code 0..63 (63 = 100 %).", "type": "integer", "minimum": 0, "maximum": 63 },
+    "nullableShare": { "type": ["integer", "null"], "minimum": 0, "maximum": 63 },
+    "nullableHz": { "description": "Hertz; null = not determined.", "type": ["number", "null"], "minimum": 0 },
+    "decodeError": {
+      "description": "A correctly delivered v2 message that the decoder could not decode. The original stays in rawPayload.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decoderVersion", "message"],
+      "properties": {
+        "decoderVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 }
+      }
+    },
+    "decoded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decoderVersion", "sensorType", "sensorTypeName", "payloadHex", "messageAt", "startTimeMs", "interval",
+                   "templateId", "templateDataHex", "warnings", "codes", "kineis", "acoustic", "impulses"],
+      "properties": {
+        "decoderVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "sensorType": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "sensorTypeName": { "enum": ["acoustic", "radiation", "gnss", "reserved"] },
+        "payloadHex": { "description": "Payload bytes as hex: 20 bytes, or 23 with KIM1 zero padding.", "type": "string", "pattern": "^[0-9a-f]{40,46}$" },
+        "messageAt": { "description": "Message time used to resolve the measurement hour: Kineis message date, else platformAt.", "$ref": "#/$defs/timestamp" },
+        "startTimeMs": { "description": "Raw code: ms from the start of a UTC hour.", "type": "integer", "minimum": 0 },
+        "interval": {
+          "description": "Measurement interval, separate from the platform time.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["startAt", "endAt", "seconds"],
+          "properties": {
+            "startAt": { "$ref": "#/$defs/timestamp" },
+            "endAt": { "$ref": "#/$defs/timestamp" },
+            "seconds": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "templateId": { "description": "Radiation / GNSS only.", "type": ["integer", "null"], "minimum": 0 },
+        "templateDataHex": { "description": "Radiation / GNSS only, 131 bits as hex.", "type": ["string", "null"] },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "codes": {
+          "description": "All raw codes produced by the decoder, by field name.",
+          "type": "object",
+          "additionalProperties": { "type": ["integer", "string"] }
+        },
+        "kineis": { "$ref": "#/$defs/kineis" },
+        "acoustic": { "anyOf": [{ "$ref": "#/$defs/acoustic" }, { "type": "null" }] },
+        "impulses": { "type": "array", "items": { "$ref": "#/$defs/impulse" } }
+      }
+    },
+    "kineis": {
+      "description": "Kineis metadata found in the message; null when the platform does not provide it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "messageUid", "satellite", "signalLevel", "snr", "frequency", "modulation", "crcOk", "messageCounter", "doppler"],
+      "properties": {
+        "deviceId": { "type": ["string", "null"] },
+        "messageUid": { "type": ["string", "null"] },
+        "satellite": { "type": ["string", "null"] },
+        "signalLevel": { "type": ["number", "null"] },
+        "snr": { "type": ["number", "null"] },
+        "frequency": { "description": "Hz.", "type": ["number", "null"] },
+        "modulation": { "type": ["string", "null"] },
+        "crcOk": { "type": ["boolean", "null"] },
+        "messageCounter": { "type": ["integer", "null"] },
+        "doppler": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["at", "lat", "lon", "altitude", "errorRadius", "locationClass", "numberOfMessages"],
+              "properties": {
+                "at": { "$ref": "#/$defs/nullableTimestamp" },
+                "lat": { "type": ["number", "null"], "minimum": -90, "maximum": 90 },
+                "lon": { "type": ["number", "null"], "minimum": -180, "maximum": 180 },
+                "altitude": { "type": ["number", "null"] },
+                "errorRadius": { "description": "Metres.", "type": ["number", "null"] },
+                "locationClass": { "type": ["string", "null"] },
+                "numberOfMessages": { "type": ["integer", "null"] }
+              }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "acoustic": {
+      "description": "Acoustic features (sensor type 0). Levels are raw codes 0..255 (scale TBD); null = not available for this impulse type or undefined in the payload.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clipping", "startLevel", "endLevel", "peakLevel", "peakOffsetMs", "widthLeftMs", "widthRightMs",
+                   "lowShare", "midShare", "highShare", "impulseType", "impulseTypeName", "dualExtraCount",
+                   "periodicFirstPeakOffsetMs", "periodicMeanPeriodMs", "periodicImpulseCount", "periodicMeanPeakLevel",
+                   "periodicPeriodJitter", "periodicMeanDurationMs", "periodicDominantFreqHz"],
+      "properties": {
+        "clipping": { "type": "boolean" },
+        "startLevel": { "$ref": "#/$defs/code" },
+        "endLevel": { "$ref": "#/$defs/code" },
+        "peakLevel": { "$ref": "#/$defs/code" },
+        "peakOffsetMs": { "$ref": "#/$defs/ms" },
+        "widthLeftMs": { "$ref": "#/$defs/nullableMs" },
+        "widthRightMs": { "$ref": "#/$defs/nullableMs" },
+        "lowShare": { "$ref": "#/$defs/share" },
+        "midShare": { "$ref": "#/$defs/share" },
+        "highShare": { "$ref": "#/$defs/nullableShare" },
+        "impulseType": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "impulseTypeName": { "enum": ["none", "single", "dual", "periodic"] },
+        "dualExtraCount": { "description": "Dual only; 3 = three or more.", "$ref": "#/$defs/nullableCode" },
+        "periodicFirstPeakOffsetMs": { "$ref": "#/$defs/nullableMs" },
+        "periodicMeanPeriodMs": { "$ref": "#/$defs/nullableMs" },
+        "periodicImpulseCount": { "$ref": "#/$defs/nullableCode" },
+        "periodicMeanPeakLevel": { "$ref": "#/$defs/nullableCode" },
+        "periodicPeriodJitter": { "description": "Raw code, scale TBD.", "$ref": "#/$defs/nullableCode" },
+        "periodicMeanDurationMs": { "$ref": "#/$defs/nullableMs" },
+        "periodicDominantFreqHz": { "$ref": "#/$defs/nullableHz" }
+      }
+    },
+    "impulse": {
+      "description": "One impulse of a single (seq 1) or dual (seq 1, 2) block.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "peakOffsetMs", "peakAt", "peakLevel", "durationMs", "durationMaxMs", "attackMs", "decayMs",
+                   "dominantFreqHz", "lowShare", "midShare", "highShare"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "peakOffsetMs": { "$ref": "#/$defs/ms" },
+        "peakAt": { "$ref": "#/$defs/timestamp" },
+        "peakLevel": { "$ref": "#/$defs/code" },
+        "durationMs": { "description": "Single only.", "$ref": "#/$defs/nullableMs" },
+        "durationMaxMs": { "description": "Dual only: upper bound; null with dual = more than 1024 ms.", "$ref": "#/$defs/nullableMs" },
+        "attackMs": { "$ref": "#/$defs/nullableMs" },
+        "decayMs": { "$ref": "#/$defs/nullableMs" },
+        "dominantFreqHz": { "$ref": "#/$defs/nullableHz" },
+        "lowShare": { "$ref": "#/$defs/nullableShare" },
+        "midShare": { "$ref": "#/$defs/nullableShare" },
+        "highShare": { "$ref": "#/$defs/nullableShare" }
+      }
+    }
+  }
+}

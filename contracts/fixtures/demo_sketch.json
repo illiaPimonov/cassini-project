@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "sourceSystem": "allthingstalk",
+  "deviceExternalId": "fixture-device-001",
+  "asset": "payload",
+  "platformAt": "2026-11-28T11:41:57.209Z",
+  "simulated": false,
+  "payloadFormat": "demo_sketch",
+  "rawPayload": "F4082100F20310281F0000000000000000000000"
+}

@@ -93,6 +93,23 @@ Rules:
 - A batch is one transaction. Repeating a reading with the same `sequence` and identical content is safe and counted as a duplicate; the same `sequence` with a different `observedAt`, `value` or `data` returns 409 and nothing from the batch is stored. `data` is compared as JSON, so key order does not matter.
 - `receivedAt` is assigned by the server; `observedAt` comes from the source. Times are stored with microsecond precision.
 
+### Ingest contract (cassini-client → API)
+
+[`contracts/ingest-message.v1.schema.json`](contracts/ingest-message.v1.schema.json) is the canonical JSON Schema (draft 2020-12) of one message that [cassini-client](https://github.com/Cobak171717/cassini-client) sends to `POST /ingest/messages`. Example messages live in [`contracts/fixtures/`](contracts/fixtures):
+
+| Fixture | What it shows |
+|---|---|
+| `mock_v2.json` | Synthetic (`simulated: true`) protocol v2 acoustic payload with a dual impulse block, Kinéis metadata and `null` for values the decoder cannot determine. |
+| `demo_sketch.json` | Packet in `demo_sketch` format: raw payload only, no `decoded` part. |
+| `decode_error.json` | Correctly delivered v2 message the decoder rejected: original `rawPayload` plus `decodeError`. |
+
+- The redelivery key is `(sourceSystem, simulated, deviceExternalId, asset, platformAt)`. Reception time and random IDs are not part of it.
+- `rawPayload` is the asset value exactly as the platform delivered it (the content of `value` on MQTT or `data` on HTTP history), so both transports produce the same message.
+- With `payloadFormat: v2` exactly one of `decoded` / `decodeError` is present. `demo_sketch` has neither.
+- The measurement interval (`decoded.interval`) is separate from the platform time (`platformAt`). Levels and spectral shares are raw codes. Field suffixes `Ms` and `Hz` give units where the decoder defines them.
+
+cassini-client keeps a byte-for-byte copy in its `contracts/` folder, and a test compares the two when both checkouts sit side by side. The .NET DTO is `Cassini.Api.Ingest.IngestMessage`. `IngestContractTests` round-trips every fixture through it and rejects unknown fields. To change the contract, edit the files here first, then copy them to cassini-client.
+
 ## Web (Next.js)
 
 ```bash
