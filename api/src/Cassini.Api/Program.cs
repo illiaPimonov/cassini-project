@@ -1,0 +1,23 @@
+using Cassini.Api.Data;
+using Cassini.Api.Health;
+
+var builder = WebApplication.CreateBuilder(args);
+
+if (args.Contains("migrate"))
+{
+    await DatabaseSetup.MigrateAsync(DatabaseSetup.GetConnectionString(builder.Configuration));
+    return;
+}
+
+builder.Services.AddDbContext<CassiniDbContext>((sp, o) =>
+    DatabaseSetup.Configure(o, DatabaseSetup.GetConnectionString(sp.GetRequiredService<IConfiguration>())));
+
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadyCheck>("database", tags: ["ready"]);
+
+var app = builder.Build();
+
+app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("ready") });
+
+app.Run();
+
+public partial class Program;

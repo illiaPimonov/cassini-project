@@ -1,0 +1,26 @@
+# CASSINI MVP. Services are added module by module; see README.md.
+name: cassini
+
+services:
+  db:
+    # Multi-arch PostGIS (amd64 + arm64); postgis/postgis:16-3.4 ships amd64 only.
+    # Integration tests (Testcontainers) use the same image.
+    image: imresamu/postgis:16-3.4
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cassini}
+      POSTGRES_USER: ${POSTGRES_USER:-cassini}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1 forces TCP: the temporary init server listens on the socket only,
+      # so the check does not report healthy before initialisation finishes.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    # No published ports: only web (localhost:3000) is exposed.
+
+volumes:
+  pgdata:
