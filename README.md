@@ -10,13 +10,29 @@ The project uses `imresamu/postgis:16-3.4`, a multi-arch (amd64 + arm64) build o
 
 ## Quick start (Docker Compose)
 
-```bash
-cp .env.example .env                          # set your own POSTGRES_PASSWORD
-docker compose up                             # map on http://localhost:3000
-docker compose --profile demo up generator    # one synthetic day of humidity readings
+Both projects are checked out side by side:
+
+```
+~/cassini-project   this repository: API, web, collector/, docker-compose.yml
+~/cassini-client    git clone https://github.com/Cobak171717/cassini-client   (unchanged upstream code)
 ```
 
-Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF Core migrations once and exits) -> `api` (ready when `/health/ready` passes) -> `web`. Only `web` is published, on `localhost:3000` (127.0.0.1 and ::1); `api` and `db` are reachable only inside the Compose network. Data lives in the `pgdata` volume and survives `docker compose down && docker compose up` (do not pass `-v`).
+```bash
+cp .env.example .env                          # set your own POSTGRES_PASSWORD
+docker compose up                             # map on http://localhost:3000; the collector sends 20 mock packets
+docker compose --profile demo up generator    # one synthetic day of humidity readings
+docker compose up collector                   # repeat the mock import: same keys, no duplicates
+```
+
+Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF Core migrations once and exits) -> `api` (ready when `/health/ready` passes) -> `web` and `collector`. Only `web` is published, on `localhost:3000` (127.0.0.1 and ::1); `api` and `db` are reachable only inside the Compose network. Data lives in the `pgdata` volume and survives `docker compose down && docker compose up` (do not pass `-v`).
+
+### Collector service
+
+- **Build.** `collector` is built with the cassini-client checkout as its build context (`CASSINI_CLIENT_DIR`, default `../cassini-client`). The `collector/` package of this repository is added through `additional_contexts`, and the upstream files are copied unchanged.
+- **Mock mode (default).** It runs `mock --count 20 --seed 1 --start 2026-11-28T00:00:00Z --max-wait 600`. The 20 synthetic packets have deterministic keys. Delivery is retried while the API is unavailable, and the service exits when the queue is empty. No AllThingsTalk token is needed.
+- **Live mode.** Set `COLLECTOR_ARGS=run`, `COLLECTOR_RESTART=unless-stopped`, `ATT_DEVICE_ID` and `ATT_TOKEN` in `.env`. Only the `collector` service receives `ATT_TOKEN`.
+- **Queue.** The durable queue lives in the `collector-data` volume, so messages that were not delivered survive a restart.
+- **Write route.** `POST /ingest/messages` is reachable only inside the Compose network: `api` is not published, and the web proxy answers 404 for `/api/ingest/*`.
 
 The API reads its connection string from the environment only: `ConnectionStrings__Cassini` (Compose builds it from `POSTGRES_*` in `.env`).
 
@@ -30,7 +46,50 @@ cd generator && npm test     # node:test, no dependencies
 
 ### Verifying the stack
 
-`scripts/verify-compose.sh` checks the Compose acceptance criteria end to end: start order and published ports, three demo zones, the generator run twice (288 readings, no duplicates), a decision surviving `docker compose down && docker compose up`, and the full Playwright suite against `http://localhost:3000`. It never removes the volume.
+`scripts/verify-compose.sh` checks the Compose acceptance criteria end to end. It never removes the volume. The checks are:
+- start order and published ports;
+- three demo zones;
+- the generator run twice (288 readings, no duplicates);
+- a decision surviving `docker compose down && docker compose up`;
+- the collector: 20 synthetic observations, a repeated import with no duplicates, `/api/ingest` closed, `ATT_TOKEN` only in `collector`, an event link surviving `down && up`;
+- the full Playwright suite against `http://localhost:3000`.
+
+Real output of the last run (2026-11-28, macOS arm64, Docker Desktop):
+
+```
+PASS stack is up; migrate exited 0; api and web are healthy
+PASS only web is published, on localhost:3000 (127.0.0.1 and ::1)
+PASS map page renders and the API returns 3 demo zones in Ukraine
+Session closed at 2026-03-02T00:00:00Z. Total: 288 readings, 0 accepted, 288 duplicates.
+PASS 288 readings, 5-minute steps, sequences 1..288; the re-run added nothing
+PASS decision 'confirmed' (version 6) survived down && up
+PASS docker compose up delivered 20 synthetic observations through the collector
+PASS repeated import: queue empty, nothing rejected, still 20 observations
+PASS /ingest is not reachable from outside (proxy 404, api unpublished); ATT_TOKEN only reaches collector
+PASS event link survived down && up; collector re-run after restart added nothing
+  10 passed (6.5s)
+PASS full e2e passed against docker compose
+```
+
+The generator line shows duplicates because the volume already held that day from earlier runs. The collector restart scenario was also checked by hand in Compose:
+1. With `api` stopped, `docker compose run --rm --no-deps collector mock --count 3 ...` printed `{"pending": 3, "review": 0}`.
+2. After `api` became healthy, a new `collector flush` process using the same queue volume printed `{"pending": 0, "review": 0}`.
+3. A repeated import also printed `{"pending": 0, "review": 0}`.
+4. The API then held exactly 3 observations from 3 distinct raw messages for that device.
+
+### Stage 2 test results (2026-11-28)
+
+| Suite | Command | Result |
+|---|---|---|
+| .NET unit | `dotnet test api/tests/Cassini.Api.UnitTests` | 186 passed |
+| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 166 passed |
+| Web unit (Vitest) | `cd web && npm test` | 17 files, 100 tests passed |
+| Web build | `cd web && npm run build` | ok |
+| Playwright, local backend | `cd web && npx playwright test` | 10 passed (3 events, 7 stage 1) |
+| Playwright, against Compose | `E2E_BASE_URL=http://localhost:3000 npx playwright test` | 10 passed |
+| Collector (Python 3.12, throw-away PostgreSQL 16) | `cd collector && .venv/bin/python -m pytest -q tests` | 39 passed, 2 skipped (real-API variants) |
+| Collector against a real Cassini.Api | `CASSINI_API_URL_E2E=... pytest tests/test_history.py tests/test_restart.py` | 8 passed |
+| Compose | `scripts/verify-compose.sh` | all PASS (above) |
 
 ## API (.NET)
 
