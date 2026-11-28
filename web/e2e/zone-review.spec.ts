@@ -13,7 +13,7 @@ async function openZone(page: Page, id: string) {
 test("map shows the three labelled demo zones over stubbed tiles", async ({ page, tileRequests }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "CASSINI" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Zone map" })).toBeVisible();
   for (const id of Object.values(DEMO)) await expect(polygon(page, id)).toBeVisible();
   const list = page.getByRole("list", { name: "Zones in view" });
   await expect(list.getByText("Demo")).toHaveCount(3);

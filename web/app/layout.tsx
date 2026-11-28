@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
+import { TabNav } from "@/components/TabNav";
 
 export const metadata: Metadata = {
   title: "CASSINI demo map",
@@ -11,7 +12,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <TabNav />
+        {children}
+      </body>
     </html>
   );
 }

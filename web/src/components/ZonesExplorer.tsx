@@ -68,7 +68,7 @@ export function ZonesExplorer() {
     <div className="layout">
       <aside className="sidebar">
         <header>
-          <h1>CASSINI</h1>
+          <h1>Zone map</h1>
           <p className="muted">Demonstration zones of snow, water and vegetation change. All data is synthetic.</p>
         </header>
 

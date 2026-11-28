@@ -92,6 +92,7 @@ npm run e2e           # Playwright, see below
 - The browser calls `/api/*`; the Next.js route `app/api/[...path]` forwards it to `API_URL` (default `http://api:8080`). The URL is read at request time, so one image works in any environment.
 - Leaflet map of Ukraine with the zone layer, a zone card (hypothesis, status, version, review history, decision form), status filter and sort, and rectangle drawing (click two opposite corners) to create a zone. Save errors are shown in the card or form; a 409 shows the conflict and reloads the card.
 - When the map moves, the previous zone request is aborted with `AbortController`, and a late response is discarded so it never replaces the current layer.
+- The **Telemetry** tab (`/telemetry`) shows one session at a time: choose a session and a `[From, To)` window in UTC (by default the whole session). One request loads every reading of the window (following `nextCursor`), and the chart, the table and the min / max / average panel all render that same list with the same bounds. An empty selection shows "No measurements".
 - Tiles come from `NEXT_PUBLIC_TILE_URL` (default OpenStreetMap).
 - The UI text is in English (the specification's Russian empty-state text is shown as "No measurements").
 
