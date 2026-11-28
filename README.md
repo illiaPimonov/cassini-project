@@ -108,7 +108,7 @@ Rules:
 - With `payloadFormat: v2` exactly one of `decoded` / `decodeError` is present. `demo_sketch` has neither.
 - The measurement interval (`decoded.interval`) is separate from the platform time (`platformAt`). Levels and spectral shares are raw codes. Field suffixes `Ms` and `Hz` give units where the decoder defines them.
 
-cassini-client keeps a byte-for-byte copy in its `contracts/` folder, and a test compares the two when both checkouts sit side by side. The .NET DTO is `Cassini.Api.Ingest.IngestMessage`. `IngestContractTests` round-trips every fixture through it and rejects unknown fields. To change the contract, edit the files here first, then copy them to cassini-client.
+The collector (`collector/`, see below) builds these messages and its tests check them against the canonical schema and fixtures here. The .NET DTO is `Cassini.Api.Ingest.IngestMessage`; `IngestContractTests` round-trips every fixture through it and rejects unknown fields.
 
 ### Ingest API
 
@@ -153,6 +153,35 @@ The cassini-client Python database already uses the names `raw_messages`, `obser
 | `ingest.impulses` | PK `(observation_id, seq)`, FK → `acoustic_details` (cascade). |
 
 Every foreign key is covered by an index; a test checks this. `raw_messages.external_device_id` keeps the source platform's device ID as text. It is not mapped to `devices`: that table registers humidity test sensors with a unit, which is a different kind of device.
+
+## Collector (Python, `collector/`)
+
+The collector connects [cassini-client](https://github.com/Cobak171717/cassini-client) to the API. It imports the **unchanged** upstream `decoder.py` and `att_client.py` from a neighbouring checkout and never edits them. Then it sends every message through a durable local queue to `POST /ingest/messages`.
+
+```
+~/cassini-project   this repository (collector/ lives here)
+~/cassini-client    git clone https://github.com/Cobak171717/cassini-client  (read-only for the collector)
+```
+
+`CASSINI_CLIENT_DIR` overrides the checkout path; the default is `../cassini-client`.
+
+```sh
+cd collector
+uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt   # or python3.12 -m venv + pip
+CASSINI_API_URL=http://localhost:8080 .venv/bin/python -m cassini_collector mock --count 20   # synthetic, no ATT_TOKEN
+.venv/bin/python -m cassini_collector flush --max-wait 60   # deliver what is still queued
+.venv/bin/python -m cassini_collector review                # messages the API rejected
+ATT_DEVICE_ID=... ATT_TOKEN=... .venv/bin/python -m cassini_collector run   # live: HTTP backfill + MQTT
+.venv/bin/python -m pytest -q tests
+```
+
+- **Pipeline.** The upstream `split_message` and `decoder.py` run first; `cassini_collector.contract` then turns the result into ingest message v1. Live mode drives the upstream `AttApi` and `run_mqtt` with the collector's `handle`, so MQTT and HTTP history give the same message and key.
+- **Queue.** The queue is a SQLite file (`COLLECTOR_QUEUE`, default `data/outbox.sqlite3`, WAL, `synchronous=FULL`). A message is deleted only after a 2xx. Network errors, 5xx, 408 and 429 are retried with exponential backoff (`COLLECTOR_BASE_DELAY_S` × 2^attempts, capped at `COLLECTOR_MAX_DELAY_S`, with jitter). 400, 409 and other 4xx move to the `review` table and are not retried. Restarting the collector resumes from the same file.
+- **Mock mode.** Mock messages are synthetic (`simulated: true`, `sourceSystem: cassini-mock`) and deterministic: the same `--seed`, `--start` and `--step` give the same keys, so repeating the import creates no duplicates. Mock mode needs no `ATT_TOKEN`; live modes still exit without one. Real messages use `sourceSystem: allthingstalk:<ATT_API_HOST>`.
+- **Decoder version.** `contract.DECODER_VERSION` names the decoding of the pinned upstream `decoder.py`. A test checks the file's hash, so a change upstream fails the test until the version is bumped. The API reprocesses stored messages when the version changes.
+- **Exit codes.** `mock`, `flush` and `backfill` exit with 0 when the queue is empty and 2 when messages are still pending after `--max-wait`.
+
+`tests/test_restart.py` covers this scenario: the API is down, the collector exits with messages queued, a new collector process flushes after the API is back, and a repeated import changes nothing; each message arrives exactly once. By default it runs against an in-process fake API. Set `CASSINI_API_URL_E2E` to run it against a real Cassini.Api with PostgreSQL.
 
 ## Web (Next.js)
 

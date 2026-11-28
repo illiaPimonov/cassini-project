@@ -9,3 +9,7 @@ coverage/
 *.user
 next-env.d.ts
 *.tsbuildinfo
+.venv/
+__pycache__/
+.pytest_cache/
+collector/data/
