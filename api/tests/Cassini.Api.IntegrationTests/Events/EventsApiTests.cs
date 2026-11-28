@@ -118,6 +118,21 @@ public sealed class EventsApiTests(PostGisFixture pg) : ApiTestBase(pg)
     }
 
     [Fact]
+    public async Task Event_list_is_newest_first_with_observation_counts()
+    {
+        var older = await CreateEventAsync(title: "older");
+        var newer = await CreateEventAsync(title: "newer");
+        (await LinkAsync(older, await IngestAsync())).Dispose();
+
+        var list = (await GetAsync("/events")).EnumerateArray().ToList();
+
+        Assert.Equal([newer.ToString(), older.ToString()], list.Select(e => e.GetProperty("id").GetString()));
+        Assert.Equal([0, 1], list.Select(e => e.GetProperty("observationCount").GetInt32()));
+        Assert.Equal("newer", list[0].GetProperty("title").GetString());
+        Assert.Equal(JsonValueKind.Null, list[0].GetProperty("zoneId").ValueKind);
+    }
+
+    [Fact]
     public async Task Event_card_without_zone_has_null_zone()
     {
         var eventId = await CreateEventAsync();

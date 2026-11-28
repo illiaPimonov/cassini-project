@@ -220,8 +220,17 @@ npm run e2e           # Playwright, see below
 - Leaflet map of Ukraine with the zone layer, a zone card (hypothesis, status, version, review history, decision form), status filter and sort, and rectangle drawing (click two opposite corners) to create a zone. Save errors are shown in the card or form; a 409 shows the conflict and reloads the card.
 - When the map moves, the previous zone request is aborted with `AbortController`, and a late response is discarded so it never replaces the current layer.
 - The **Telemetry** tab (`/telemetry`) shows one session at a time: choose a session and a `[From, To)` window in UTC (by default the whole session). One request loads every reading of the window (following `nextCursor`), and the chart, the table and the min / max / average panel all render that same list with the same bounds. An empty selection shows "No measurements".
+- The **Events** tab (`/events`) lists observations, newest first, with a filter: all, only those without an event, synthetic only or real only. The previous list request is aborted when the filter changes. Each row shows the origin badge (`synthetic` or `real`) and the event, or "No event". Selecting a row opens the observation:
+  - origin: source, device and asset, format, decode status (with the error if any), decoder version, platform time;
+  - the measurement interval;
+  - acoustic features (`—` where not available);
+  - the impulses table.
+
+  An unlinked observation can be linked to an event. A 409 (already linked elsewhere) shows the conflict and re-reads the observation. The tab also has a form that creates a test event, with an optional zone (the demo zones are offered).
+- The event card (`/events/{id}`) shows the event, its zone summary ("No zone" without one) and the full details of every linked observation. There is no audio player, because packets carry acoustic features, not recordings.
+- The proxy never forwards `/api/ingest/*`: it returns 404 in any letter case, with or without empty segments. Only the collector writes, from inside the Compose network.
 - Tiles come from `NEXT_PUBLIC_TILE_URL` (default OpenStreetMap).
-- The UI text is in English (the specification's Russian empty-state text is shown as "No measurements").
+- The UI text is in English. The specification's Russian strings are shown as "No measurements" (Нет измерений), "No event" (Без события), and the badges `synthetic` / `real` (синтетический / реальный).
 
 ### End-to-end tests
 
@@ -232,3 +241,8 @@ E2E_BASE_URL=http://localhost:3000 npm run e2e
 ```
 
 Tile requests are intercepted with `page.route` and answered with a local stub (`e2e/assets/tile.png`); any other external request is blocked, so the tests never depend on the network.
+
+`e2e/events.spec.ts` covers the events flow. Synthetic packets cannot go through the browser proxy, so the test posts them straight to the API: the throwaway API of `e2e/backend.sh`, or `E2E_API_URL` if set. Against a Compose stack without `E2E_API_URL` it uses an unlinked synthetic observation the collector delivered, and skips if there is none. The tests check three things:
+- the proxy answers 404 for `/api/ingest/messages`;
+- create an event for the demo water zone, link a synthetic observation, open the card after a reload and see its origin, features and impulses;
+- an observation without an event is shown as "No event".

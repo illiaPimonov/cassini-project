@@ -42,11 +42,17 @@ public sealed record EventCard(
 
 public sealed record LinkResult(Guid EventId, Guid ObservationId, bool Changed);
 
+public sealed record EventListItem(Guid Id, string Title, DateTimeOffset OccurredAt, Guid? ZoneId, DateTimeOffset CreatedAt, int ObservationCount)
+{
+    public string Href => $"/events/{Id}";
+}
+
 public static class EventsEndpoints
 {
     public static IEndpointRouteBuilder MapEvents(this IEndpointRouteBuilder app)
     {
         app.MapPost("/events", CreateEventAsync);
+        app.MapGet("/events", ListEventsAsync);
         app.MapGet("/events/{id:guid}", GetEventAsync);
         app.MapPut("/events/{id:guid}/observations/{observationId:guid}", LinkAsync);
         app.MapGet("/observations", ListObservationsAsync);
@@ -74,6 +80,17 @@ public static class EventsEndpoints
         await db.SaveChangesAsync(ct);
         return Results.Created($"/events/{entity.Id}", await LoadCardAsync(db, entity.Id, ct));
     }
+
+    public const int MaxEvents = 200;
+
+    /// <summary>Newest test events first, for choosing where to link an observation.</summary>
+    private static async Task<IResult> ListEventsAsync(CassiniDbContext db, CancellationToken ct) =>
+        Results.Ok(await db.FieldEvents.AsNoTracking()
+            .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)
+            .Take(MaxEvents)
+            .Select(e => new EventListItem(e.Id, e.Title, e.OccurredAt, e.ZoneId, e.CreatedAt,
+                db.Observations.Count(o => o.FieldEventId == e.Id)))
+            .ToListAsync(ct));
 
     private static async Task<IResult> GetEventAsync(Guid id, CassiniDbContext db, CancellationToken ct) =>
         await LoadCardAsync(db, id, ct) is { } card ? Results.Ok(card) : EventNotFound(id);
