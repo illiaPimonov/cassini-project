@@ -19,4 +19,7 @@ public static partial class IsoTime
         value = parsed.ToUniversalTime();
         return true;
     }
+
+    /// <summary>PostgreSQL timestamptz keeps microseconds; truncate so repeated values compare equal.</summary>
+    public static DateTimeOffset TruncateToMicroseconds(DateTimeOffset t) => t.AddTicks(-(t.Ticks % 10));
 }

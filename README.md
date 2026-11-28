@@ -61,6 +61,23 @@ Rules:
 - `expectedVersion` must equal the current zone version. Otherwise the API returns **409** with `currentVersion`, and neither the zone nor its history changes. The client should reload the card. Two cards opened at the same version cannot silently overwrite each other.
 - An unknown decision, a missing or non-positive `expectedVersion`, a note longer than 2000 characters or malformed JSON returns 400; an unknown zone returns 404.
 
+### Telemetry
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/devices` | Test devices: `id`, `label`, `sensorType`, `unit`. Migrations seed one virtual humidity sensor (`d3e0b001-0000-4000-8000-000000000001`). |
+| POST | `/sessions` | Body `{ "id": "<uuid>", "deviceId": "<uuid>", "startedAt": "2026-03-01T00:00:00Z" }`. 201 on create; repeating the same session returns 200; the same id with a different device or start returns 409; an unknown device returns 400. |
+| GET | `/sessions[?deviceId=<uuid>]` | Sessions newest first with `startedAt`, `endedAt` and `readingCount`. |
+| PATCH | `/sessions/{id}` | Body `{ "endedAt": "..." }`. Closes the session; repeating the same `endedAt` returns 200, a different one on a closed session returns 409. `endedAt` must not be before `startedAt` or before readings already stored (400). |
+| POST | `/sessions/{id}/readings` | Body `{ "readings": [{ "sequence": 1, "observedAt": "...", "value": 41.5, "data": { } }] }`, 1 to 500 readings. Returns 200 `{ "accepted": n, "duplicates": m }`. |
+| GET | `/sessions/{id}/readings[?from=&to=&limit=&cursor=]` | Readings in `[from, to)`, sorted by `observedAt`, then `sequence`, with `nextCursor` for the next page (`limit` 1 to 5000, default 1000). |
+
+Rules:
+
+- A session covers `[startedAt, endedAt)`, or `[startedAt, ∞)` while open. A reading outside that interval returns 400; a late reading into a closed session is accepted when it falls inside the interval.
+- A batch is one transaction. Repeating a reading with the same `sequence` and identical content is safe and counted as a duplicate; the same `sequence` with a different `observedAt`, `value` or `data` returns 409 and nothing from the batch is stored. `data` is compared as JSON, so key order does not matter.
+- `receivedAt` is assigned by the server; `observedAt` comes from the source. Times are stored with microsecond precision.
+
 ## Web (Next.js)
 
 ```bash
