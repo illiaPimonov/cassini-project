@@ -110,6 +110,20 @@ Rules:
 
 cassini-client keeps a byte-for-byte copy in its `contracts/` folder, and a test compares the two when both checkouts sit side by side. The .NET DTO is `Cassini.Api.Ingest.IngestMessage`. `IngestContractTests` round-trips every fixture through it and rejects unknown fields. To change the contract, edit the files here first, then copy them to cassini-client.
 
+### Ingest storage (schema `ingest`)
+
+The cassini-client Python database already uses the names `raw_messages`, `observations`, `acoustic`, `impulses` and `v_acoustic`. EF therefore puts the stage-2 tables in a separate PostgreSQL schema, `ingest`, and never creates, migrates or drops the Python tables. A migration test runs against a database that already contains those Python tables and checks they stay unchanged.
+
+| Table | Key and constraints |
+|---|---|
+| `ingest.field_events` | `id` uuid. `zone_id` is nullable, FK → `zones`, indexed. Also `title`, `occurred_at`, `note`. |
+| `ingest.raw_messages` | `id` uuid. Redelivery key `UNIQUE (source_system, simulated, external_device_id, asset, platform_at)`. `raw_payload` is jsonb. `payload_format` is `v2` or `demo_sketch`. `decode_status` is `decoded`, `failed` or `raw_only`; it comes with `decode_error` and `decoder_version`. `received_at` is set by the server. |
+| `ingest.observations` | `id` uuid. `raw_message_id` is `UNIQUE`, FK → `raw_messages`. `field_event_id` is nullable, FK → `field_events`, indexed. The measurement interval (`interval_start <= interval_end`) is stored apart from the message time (`message_at`) and the platform time (`raw_messages.platform_at`). Decoder warnings, raw codes and Kinéis metadata are jsonb. |
+| `ingest.acoustic_details` | PK and FK `observation_id` → `observations` (cascade). Values the decoder cannot determine are stored as `NULL`. |
+| `ingest.impulses` | PK `(observation_id, seq)`, FK → `acoustic_details` (cascade). |
+
+Every foreign key is covered by an index; a test checks this. `raw_messages.external_device_id` keeps the source platform's device ID as text. It is not mapped to `devices`: that table registers humidity test sensors with a unit, which is a different kind of device.
+
 ## Web (Next.js)
 
 ```bash
