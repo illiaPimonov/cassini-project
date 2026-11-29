@@ -37,7 +37,7 @@ export function ObservationList({ items, eventTitles, selectedId, onSelect }: Pr
               }
             >
               {o.eventId ? <Link2 aria-hidden="true" className="size-3" /> : <Link2Off aria-hidden="true" className="size-3" />}
-              {o.eventId ? (eventTitles[o.eventId] ?? "Event") : NO_EVENT}
+              {o.eventId ? (eventTitles[o.eventId] ?? "Incident") : NO_EVENT}
             </span>
           </button>
         </li>

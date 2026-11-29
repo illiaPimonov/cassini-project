@@ -134,7 +134,7 @@ it("keeps the current zone when a previous request resolves late", async () => {
   expect(screen.queryByText("Previous zone")).not.toBeInTheDocument();
 });
 
-it("shows the image provenance and links the zone's events", async () => {
+it("shows the image provenance and links the zone's incident", async () => {
   getZoneMock.mockResolvedValue(detail("z1", {
     provenance: {
       source: "earth-search", sceneIds: ["S2A_BEFORE", "S2B_AFTER"], dates: ["2025-03-22T10:06:47Z", "2025-04-27T10:16:33Z"],
@@ -142,14 +142,14 @@ it("shows the image provenance and links the zone's events", async () => {
     },
   }));
   vi.mocked(listEvents).mockResolvedValue([{
-    id: "e1", href: "/events/e1", title: "Произошло происшествие X", occurredAt: "2025-04-27T10:16:33Z", zoneId: "z1",
-    createdAt: "2026-11-29T00:00:00Z", observationCount: 1,
+    id: "e1", href: "/events/e1", title: "Incident 1a2b3c4d", occurredAt: "2025-04-27T10:16:33Z", zoneId: "z1",
+    createdAt: "2026-11-29T00:00:00Z", observationCount: 1, zoneKind: "snow",
   }]);
   render(<ZoneCard zoneId="z1" onChanged={vi.fn()} onClose={vi.fn()} />);
 
   expect(await screen.findByTestId("copernicus-attribution")).toHaveTextContent("Contains modified Copernicus Sentinel data 2025");
   expect(screen.getByRole("region", { name: "Image provenance" })).toHaveTextContent("S2B_AFTER");
-  expect(await screen.findByRole("link", { name: "Произошло происшествие X" })).toHaveAttribute("href", "/events/e1");
+  expect(await screen.findByRole("link", { name: /Incident 1a2b3c4d/ })).toHaveAttribute("href", "/incidents/e1");
 });
 
 it("has no provenance section for a hand-drawn zone", async () => {

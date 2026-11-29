@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { EventsExplorer } from "@/components/events/EventsExplorer";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "CASSINI events" };
-
+/** Old address of the Incidents tab. */
 export default function EventsPage() {
-  return <EventsExplorer />;
+  redirect("/incidents");
 }

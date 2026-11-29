@@ -38,7 +38,7 @@ export function StatusBadge({
   );
 }
 
-/** Small "Demo" / "Симуляция" style marker. */
+/** Small "Demo" / "synthetic" style marker. */
 export function DemoBadge({ className, ...props }: ComponentProps<typeof Badge>) {
   return (
     <Badge

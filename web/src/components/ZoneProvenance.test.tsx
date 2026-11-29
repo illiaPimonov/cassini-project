@@ -28,13 +28,13 @@ describe("ZoneProvenance", () => {
     expect(section).toHaveTextContent("EPSG:32633");
     expect(section).toHaveTextContent("NDSI>0.4");
     expect(screen.getByTestId("copernicus-attribution")).toHaveTextContent("Contains modified Copernicus Sentinel data 2025");
-    expect(section).not.toHaveTextContent("Симулированное изменение");
+    expect(section).not.toHaveTextContent("Simulated change");
   });
 
   it("labels a synthetic change as simulated", () => {
     render(<ZoneProvenance provenance={{ ...real, synthetic: true, source: "synthetic" }} />);
 
-    expect(screen.getByTestId("simulation-note")).toHaveTextContent("Симулированное изменение на снимке Copernicus Sentinel-2");
+    expect(screen.getByTestId("simulation-note")).toHaveTextContent("Simulated change on Copernicus Sentinel-2 imagery");
   });
 
   it("falls back to the attribution with the year of the last scene", () => {

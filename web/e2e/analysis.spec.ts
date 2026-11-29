@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { DEMO, expect, test } from "./fixtures";
+import { civilZone, expect, test } from "./fixtures";
 
 /**
  * mock_v2 goes through the real collector (`replay`: decoding, external analysis, durable queue, HTTP delivery).
@@ -75,33 +75,33 @@ async function expectMockV2Analysis(scope: ReturnType<Page["locator"]>) {
   await expect(analysis.getByTestId("analysis-meanDominantFreqHz")).toHaveText("1000 Hz");
 }
 
-test("mock_v2 imported through the collector shows its analysis on the observation and, after linking, on the event card", async ({
+test("mock_v2 imported through the collector shows its analysis on the observation and, after linking, on the incident card", async ({
   page,
   request,
 }) => {
   const observationId = await importThroughCollector(request);
   const title = `E2E analysis ${randomUUID().slice(0, 6)}`;
   const created = await request.post("/api/events", {
-    data: { title, occurredAt: new Date().toISOString(), zoneId: DEMO.snow, note: "synthetic mock_v2 via collector" },
+    data: { title, occurredAt: new Date().toISOString(), zoneId: await civilZone(request, "snow"), note: "synthetic mock_v2 via collector" },
   });
   expect(created.status()).toBe(201);
   expect((await created.json()).observations).toEqual([]);
 
-  await page.goto("/events");
+  await page.goto("/incidents");
   await page.getByLabel("Show").selectOption("unlinked");
   await page.locator(`li[data-observation-id="${observationId}"]`).getByRole("button").click();
   const panel = page.getByRole("region", { name: "Selected observation" });
   await expectMockV2Analysis(panel);
 
-  await panel.getByLabel("Event").selectOption({ label: title });
-  await panel.getByRole("button", { name: "Link to event" }).click();
+  await panel.getByLabel("Incident").selectOption({ label: title });
+  await panel.getByRole("button", { name: "Assign to incident" }).click();
   await panel.getByRole("link", { name: title }).click();
-  await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/incidents\/[0-9a-f-]{36}$/);
   await page.reload(); // read back from the API, not from client state
 
   const card = page.locator("article.event-card");
   await expect(card.getByRole("heading", { name: title })).toBeVisible();
-  const linked = card.getByRole("region", { name: "Observations of the event" });
+  const linked = card.getByRole("region", { name: "Acoustic" });
   await expect(linked.locator("[data-observation-id]")).toHaveCount(1);
   await expectMockV2Analysis(linked.locator(`[data-observation-id="${observationId}"]`));
 });

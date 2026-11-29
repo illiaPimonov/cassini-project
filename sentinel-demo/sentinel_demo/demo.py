@@ -194,7 +194,7 @@ def run(data_dir: Path, api_url: str, fixture_path: Path, web_url: str = "http:/
     return {"zoneId": str(ids.zone), "eventId": str(ids.event), "observationId": observation,
             "source": manifest["source"], "synthetic": manifest["synthetic"],
             "sceneIds": zone["provenance"]["sceneIds"], "changedPixels": change.pixels,
-            "eventUrl": f"{web_url.rstrip('/')}/events/{ids.event}"}
+            "incidentUrl": f"{web_url.rstrip('/')}/incidents/{ids.event}"}
 
 
 RESET_SQL = """

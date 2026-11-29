@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 /**
- * Krkonose snow change demo: the sentinel-demo command creates the zone from demo/sentinel2/, the event and a synthetic
+ * Krkonose snow change demo: the sentinel-demo command creates the zone from demo/sentinel2/, its incident and a synthetic
  * sound observation (through the collector). Locally it runs from sentinel-demo/.venv against the throwaway API of
  * e2e/backend.sh; against Docker Compose set E2E_SENTINEL="docker compose --profile sentinel run --rm -T sentinel-demo".
  */
@@ -45,11 +45,16 @@ function runDemo(): DemoResult | null {
   return JSON.parse(out.trim().split("\n").at(-1)!);
 }
 
+/** All product text is English. */
+async function expectNoCyrillic(page: Page) {
+  expect(await page.locator("body").innerText()).not.toMatch(/[\u0400-\u04FF]/);
+}
+
 async function expectEventCard(page: Page, demo: DemoResult) {
   const card = page.locator("article.event-card");
   await expect(card.getByRole("heading", { name: TITLE })).toBeVisible();
   await expect(card).toContainText(NOTE);
-  const linked = card.getByRole("region", { name: "Observations of the event" });
+  const linked = card.getByRole("region", { name: "Acoustic" });
   await expect(linked.locator("[data-observation-id]")).toHaveCount(1);
   const observation = linked.locator(`[data-observation-id="${demo.observationId}"]`);
   await expect(observation.locator(".badge-synthetic")).toHaveText("synthetic");
@@ -59,7 +64,7 @@ async function expectEventCard(page: Page, demo: DemoResult) {
   await expect(card.getByRole("region", { name: "Zone" })).toContainText("Snow");
 }
 
-test("Krkonose demo: zone on the map, its event with only its own synthetic sound, also after reload", async ({
+test("Krkonose demo: zone on the map, its incident with only its own synthetic sound, also after reload", async ({
   page,
   tileRequests,
 }) => {
@@ -79,14 +84,18 @@ test("Krkonose demo: zone on the map, its event with only its own synthetic soun
   for (const id of demo!.sceneIds) await expect(provenance).toContainText(id);
   await expect(zoneCard.getByTestId("copernicus-attribution")).toContainText("Contains modified Copernicus Sentinel data");
   if (demo!.synthetic) {
-    await expect(zoneCard.getByTestId("simulation-note")).toHaveText("Симулированное изменение на снимке Copernicus Sentinel-2");
+    await expect(zoneCard.getByTestId("simulation-note")).toHaveText("Simulated change on Copernicus Sentinel-2 imagery");
   } else {
     await expect(zoneCard.getByTestId("simulation-note")).toHaveCount(0);
   }
-  await expect(zoneCard.getByRole("region", { name: "Звуковые наблюдения" }).getByRole("listitem")).toHaveCount(1);
+  const sounds = zoneCard.getByRole("region", { name: "Acoustic observations" });
+  await expect(sounds.getByRole("listitem")).toHaveCount(1);
+  await expect(sounds.getByRole("listitem").first()).toContainText("synthetic");
 
-  await zoneCard.getByRole("region", { name: "Events of the zone" }).getByRole("link", { name: TITLE }).click();
-  await expect(page).toHaveURL(new RegExp(`/events/${demo!.eventId}$`));
+  await zoneCard.getByRole("region", { name: "Incident of the zone" }).getByRole("link", { name: TITLE }).click();
+  await expect(page).toHaveURL(new RegExp(`/incidents/${demo!.eventId}$`));
+  await expect(page.getByRole("region", { name: "Zone map" }).locator(`path.zone-${demo!.zoneId}`)).toBeVisible();
+  await expectNoCyrillic(page);
   await expectEventCard(page, demo!);
 
   await page.reload(); // read back from the API, not from client state
@@ -106,6 +115,7 @@ test("the first view without ?zone= fits all zones, so the Krkonose polygon is o
   await page.goto("/");
 
   await expect(page.locator(`path.zone-${demo!.zoneId}`)).toBeVisible();
+  await expectNoCyrillic(page);
   await expect(page.getByRole("list", { name: "Zones in view" }).getByRole("button")).not.toHaveCount(0);
   await expect(page.locator(`[data-zone-id="${demo!.zoneId}"]`)).toBeVisible();
 });

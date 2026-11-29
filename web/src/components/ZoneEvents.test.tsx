@@ -9,9 +9,9 @@ vi.mock("@/lib/eventsApi", async (importOriginal) => ({
 }));
 
 const listMock = vi.mocked(listEvents);
-const item = (id: string, zoneId: string | null, title = `Event ${id}`): EventListItem => ({
+const item = (id: string, zoneId: string | null, title = `Incident ${id}`): EventListItem => ({
   id, href: `/events/${id}`, title, occurredAt: "2025-04-27T10:16:33Z", zoneId, createdAt: "2026-11-29T00:00:00Z",
-  observationCount: 1,
+  observationCount: 2, zoneKind: zoneId ? "snow" : null,
 });
 
 beforeEach(() => {
@@ -19,21 +19,22 @@ beforeEach(() => {
 });
 
 describe("ZoneEvents", () => {
-  it("links only the events of this zone", async () => {
-    listMock.mockResolvedValue([item("e1", "z1", "Произошло происшествие X"), item("e2", "z2"), item("e3", null)]);
+  it("links the incident of this zone with its number and observation count", async () => {
+    listMock.mockResolvedValue([item("e1", "z1", "Incident 1a2b3c4d"), item("e2", "z2"), item("e3", null)]);
     render(<ZoneEvents zoneId="z1" />);
 
-    const region = screen.getByRole("region", { name: "Events of the zone" });
-    const link = await within(region).findByRole("link", { name: /Произошло происшествие X/ });
-    expect(link).toHaveAttribute("href", "/events/e1");
+    const region = screen.getByRole("region", { name: "Incident of the zone" });
+    const link = await within(region).findByRole("link", { name: /Incident 1a2b3c4d/ });
+    expect(link).toHaveAttribute("href", "/incidents/e1");
     expect(within(region).getAllByRole("link")).toHaveLength(1);
+    expect(region).toHaveTextContent("2 acoustic observations");
   });
 
-  it("says when the zone has no events", async () => {
+  it("says when the zone has no incident", async () => {
     listMock.mockResolvedValue([item("e2", "z2")]);
     render(<ZoneEvents zoneId="z1" />);
 
-    expect(await screen.findByText("No events for this zone.")).toBeInTheDocument();
+    expect(await screen.findByText("No incident for this zone.")).toBeInTheDocument();
   });
 
   it("shows a load error", async () => {

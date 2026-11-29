@@ -47,7 +47,9 @@ public sealed record EventCard(
 
 public sealed record LinkResult(Guid EventId, Guid ObservationId, bool Changed);
 
-public sealed record EventListItem(Guid Id, string Title, DateTimeOffset OccurredAt, Guid? ZoneId, DateTimeOffset CreatedAt, int ObservationCount)
+/// <summary>An event; with a zone it is that zone's incident (one per zone), with the zone kind for the incident list.</summary>
+public sealed record EventListItem(
+    Guid Id, string Title, DateTimeOffset OccurredAt, Guid? ZoneId, DateTimeOffset CreatedAt, int ObservationCount, string? ZoneKind)
 {
     public string Href => $"/events/{Id}";
 }
@@ -133,7 +135,8 @@ public static class EventsEndpoints
             .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)
             .Take(MaxEvents)
             .Select(e => new EventListItem(e.Id, e.Title, e.OccurredAt, e.ZoneId, e.CreatedAt,
-                db.Observations.Count(o => o.FieldEventId == e.Id)))
+                db.Observations.Count(o => o.FieldEventId == e.Id),
+                db.Zones.Where(z => z.Id == e.ZoneId).Select(z => z.Kind).FirstOrDefault()))
             .ToListAsync(ct));
 
     private static async Task<IResult> GetEventAsync(Guid id, CassiniDbContext db, CancellationToken ct) =>

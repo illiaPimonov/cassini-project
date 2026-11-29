@@ -100,7 +100,7 @@ describe("ObservationDetails", () => {
 });
 
 describe("ObservationList", () => {
-  it("lists observations with origin badge and No event for unlinked ones", async () => {
+  it("lists observations with origin badge and No incident for unlinked ones", async () => {
     const onSelect = vi.fn();
     render(
       <ObservationList
@@ -112,7 +112,7 @@ describe("ObservationList", () => {
     );
 
     const rows = screen.getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent("No event");
+    expect(rows[0]).toHaveTextContent("No incident");
     expect(rows[0]).toHaveTextContent("synthetic");
     expect(rows[1]).toHaveTextContent("Field test 1");
     expect(rows[1]).toHaveTextContent("real");
@@ -146,13 +146,16 @@ describe("EventCardView", () => {
     expect(zone).toHaveTextContent("demo");
     expect(within(zone).getByRole("link", { name: "Show zone on map" })).toHaveAttribute("href", "/?zone=z1");
     expect(screen.getAllByRole("region", { name: "Acoustic features" })).toHaveLength(1);
+    const acoustic = screen.getByRole("region", { name: "Acoustic" });
+    expect(within(acoustic).getByRole("heading", { name: "Acoustic (1)" })).toBeInTheDocument();
+    expect(acoustic.querySelectorAll("[data-observation-id]")).toHaveLength(1);
   });
 
   it("shows No zone and an empty measurement list", () => {
     render(<EventCardView card={eventCard("e2")} details={{}} />);
 
     expect(screen.getByRole("region", { name: "Zone" })).toHaveTextContent("No zone");
-    expect(screen.getByText("No observations linked yet.")).toBeInTheDocument();
+    expect(screen.getByText("No acoustic observations from the dispatched sensors yet.")).toBeInTheDocument();
   });
 });
 
@@ -168,7 +171,7 @@ describe("CreateEventForm", () => {
     await userEvent.type(screen.getByLabelText("Occurred at (UTC)"), "2026-11-28T10:00");
     await userEvent.selectOptions(screen.getByLabelText("Zone"), "z1");
     await userEvent.type(screen.getByLabelText("Note"), "synthetic run");
-    await userEvent.click(screen.getByRole("button", { name: "Create event" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create incident" }));
 
     expect(onCreate).toHaveBeenCalledWith({ title: "Water test", occurredAt: "2026-11-28T10:00:00Z", zoneId: "z1", note: "synthetic run" });
   });
@@ -178,7 +181,7 @@ describe("CreateEventForm", () => {
     render(<CreateEventForm zones={zones} onCreate={onCreate} />);
 
     await userEvent.type(screen.getByLabelText("Title"), "x");
-    await userEvent.click(screen.getByRole("button", { name: "Create event" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create incident" }));
 
     expect(onCreate.mock.calls[0][0].zoneId).toBeNull();
     expect(await screen.findByRole("alert")).toHaveTextContent("title is required");

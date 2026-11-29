@@ -79,9 +79,17 @@ The generator line shows duplicates because the volume already held that day fro
 3. A repeated import also printed `{"pending": 0, "review": 0}`.
 4. The API then held exactly 3 observations from 3 distinct raw messages for that device.
 
+## Stage 5: a zone is an incident
+
+- A change zone found on satellite imagery is an **incident**: acoustic sensors are dispatched to it (scenario only, not modelled), and their observations are assigned to the incident. A zone has at most one incident (`ingest.field_events.zone_id` is unique; a second one is 409).
+- The incident number is `Incident <8 hex>`: the first 8 hex digits of SHA-256 of the zone id, so it is stable across reruns.
+- Web: the **Incidents** tab (`/incidents`, old `/events` links redirect) lists incidents with number, time, zone kind and observation count, and the unassigned observations with **Assign to incident**. The zone card shows its incident and the acoustic observations; the incident page (`/incidents/<id>`) shows a mini-map of the zone polygon and the **Acoustic** section.
+- The map's first view without `?zone=` fits all existing zones (they may lie outside the default view of Ukraine).
+- All product text is English (`web/src/test/englishOnly.test.ts` scans the web sources for Cyrillic).
+
 ## Stage 4: Sentinel-2 snow change demo (Krkonose)
 
-One exercise scenario on a civil area of the Krkonose ridge (Snezka / Lucni bouda, Czech Republic): two Copernicus Sentinel-2 L2A scenes give a snow-cover change polygon, which becomes a zone, an event «Произошло происшествие X» and one synthetic sound observation linked to it.
+One exercise scenario on a civil area of the Krkonose ridge (Snezka / Lucni bouda, Czech Republic): two Copernicus Sentinel-2 L2A scenes give a snow-cover change polygon, which becomes a zone, its incident `Incident <8 hex>` and one synthetic sound observation linked to it.
 
 ### Run
 
@@ -90,7 +98,7 @@ docker compose up -d --wait                                   # the usual stack 
 docker compose --profile sentinel up sentinel-demo            # zone + event + synthetic sound + link; safe to repeat
 ```
 
-Open the event: <http://localhost:3000/events/9520210f-847c-5656-aca8-67fa87b2eb38>, or the zone on the map: <http://localhost:3000/?zone=560546d5-1aed-593a-8813-d8874a79901d>. The ids are deterministic (UUIDv5), so they stay the same for the committed input. From the zone card, **Events** opens the event; the event card links back with **Show zone on map**.
+Open the incident: <http://localhost:3000/incidents/9520210f-847c-5656-aca8-67fa87b2eb38>, or the zone on the map: <http://localhost:3000/?zone=560546d5-1aed-593a-8813-d8874a79901d>. The ids are deterministic (UUIDv5), so they stay the same for the committed input. From the zone card, **Incident** opens the incident page; it links back with **Show zone on map**.
 
 Other commands (same service):
 
@@ -114,7 +122,7 @@ SENTINEL_ARGS="run --reset"                 docker compose --profile sentinel up
 - Area (WGS84): 15.68, 50.71, 15.78, 50.76. Grid: EPSG:32633, 20 m, aligned with the tile grid, 283 x 356 pixels.
 - Bands: B03 (green, 10 m, averaged to 20 m), B11 (swir16), SCL. Reflectance = DN x 0.0001 - 0.1, taken from `raster:bands` of each item (not guessed); DN 0 is no data.
 - Files: `demo/sentinel2/{before,after}/{green,swir16,scl}.tif` and `manifest.json` (656 KB). `run` works offline from them.
-- **Real data, no simulation.** The pair was found well within the 45-minute timebox, so the synthetic fallback (`prepare-synthetic`) was not needed and was not built. With `--source synthetic`, the zone and the card say «Симулированное изменение на снимке Copernicus Sentinel-2».
+- **Real data, no simulation.** The pair was found well within the 45-minute timebox, so the synthetic fallback (`prepare-synthetic`) was not needed and was not built. With `--source synthetic`, the zone and the card say "Simulated change on Copernicus Sentinel-2 imagery".
 
 Contains modified Copernicus Sentinel data 2025.
 
@@ -130,7 +138,7 @@ Contains modified Copernicus Sentinel data 2025.
 
 The event gets one **synthetic** acoustic observation: the shared `mock_v2` packet, sent through the collector code (`replay`: decoding, external analysis, queue, `POST /ingest/messages`), moved by whole hours to the after-scene time and placed at a point inside the zone. Its device id derives from the zone id, so the ingest key is stable and a rerun does not add a second observation. The cards show its time, the acoustic features, the analysis and the `synthetic` badge. There is no audio and no classification.
 
-**Not done on purpose:** the ТЗ label «Симулированный результат: Rain, 82%». There is no classifier in the system, and a number that looks like a classifier output would mislead even when marked as simulated.
+**Not done on purpose:** the specification's label "Simulated result: Rain, 82%". There is no classifier in the system, and a number that looks like a classifier output would mislead even when marked as simulated.
 
 ### Idempotency
 
@@ -427,7 +435,7 @@ npm run e2e           # Playwright, see below
 - The event card (`/events/{id}`) shows the event, its zone summary ("No zone" without one) and the full details of every linked observation. There is no audio player, because packets carry acoustic features, not recordings.
 - The proxy never forwards `/api/ingest/*`: it returns 404 in any letter case, with or without empty segments. Only the collector writes, from inside the Compose network.
 - Tiles come from `NEXT_PUBLIC_TILE_URL` (default OpenStreetMap).
-- The UI text is in English. The specification's Russian strings are shown as "No measurements" (Нет измерений), "No event" (Без события), and the badges `synthetic` / `real` (синтетический / реальный).
+- All product text is in English: for example "No measurements", "No incident" and the badges `synthetic` / `real`.
 
 ### End-to-end tests
 

@@ -1,7 +1,7 @@
 import type { ZoneProvenanceInfo } from "@/lib/types";
 import { sectionTitle } from "./Field";
 
-export const SIMULATION_NOTE = "Симулированное изменение на снимке Copernicus Sentinel-2";
+export const SIMULATION_NOTE = "Simulated change on Copernicus Sentinel-2 imagery";
 
 const day = (iso: string) => iso.slice(0, 10);
 

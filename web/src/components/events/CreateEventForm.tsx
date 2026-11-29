@@ -36,7 +36,7 @@ export function CreateEventForm({ zones, onCreate }: Props) {
       setTitle("");
       setNote("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the event.");
+      setError(err instanceof Error ? err.message : "Could not create the incident.");
     } finally {
       setBusy(false);
     }
@@ -44,10 +44,10 @@ export function CreateEventForm({ zones, onCreate }: Props) {
 
   return (
     <Card asChild className="create-event gap-3 p-4">
-      <form onSubmit={submit} aria-label="New test event">
+      <form onSubmit={submit} aria-label="New incident">
         <h2 className="flex items-center gap-2 text-base font-semibold">
           <CalendarPlus aria-hidden="true" className="size-4 text-primary" />
-          New test event
+          New incident
         </h2>
         <Field label="Title">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
@@ -70,7 +70,7 @@ export function CreateEventForm({ zones, onCreate }: Props) {
         </Field>
         <Button type="submit" disabled={busy} className="w-full">
           {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Plus aria-hidden="true" />}
-          Create event
+          Create incident
         </Button>
         {error && <ErrorAlert>{error}</ErrorAlert>}
       </form>

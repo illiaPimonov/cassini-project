@@ -132,7 +132,7 @@ SNOTE="Training scenario. Snow cover change detected on Copernicus Sentinel-2 im
 [[ "$scard" == "true|$SNOTE|$sobs|true" ]] \
   || fail "unexpected event card: $scard"
 [[ "$(curl -fsS "$BASE/api/observations/$sobs" | json 'd.analysis&&d.analysis.status')" == ok ]] || fail "demo observation has no analysis"
-pass "sentinel-demo: after an interrupted run and two runs exactly 1 zone, 1 event and 1 synthetic observation ($BASE/events/$sevent)"
+pass "sentinel-demo: after an interrupted run and two runs exactly 1 zone, 1 incident and 1 synthetic observation ($BASE/incidents/$sevent)"
 
 echo "== 5c. the Sentinel-2 demo survives docker compose down && up"
 docker compose down >/dev/null 2>&1

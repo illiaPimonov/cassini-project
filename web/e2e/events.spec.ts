@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { DEMO, expect, test } from "./fixtures";
+import { civilZone, expect, test } from "./fixtures";
 
 /**
  * The browser proxy does not forward /ingest/*, so synthetic packets are posted straight to the API:
@@ -48,31 +48,33 @@ test("ingest is not reachable through the browser proxy", async ({ request }) =>
   expect(res.status()).toBe(404);
 });
 
-test("create an event for a civil zone, link a synthetic observation and see its features on the card", async ({ page, request }) => {
+test("create an incident for a civil zone, assign a synthetic observation and see its features on the card", async ({ page, request }) => {
   const observationId = await syntheticObservation(request);
   const title = `E2E water test ${randomUUID().slice(0, 6)}`;
+  const zoneId = await civilZone(request, "water"); // a zone has one incident, so every run uses a new zone
 
   await page.goto("/");
-  await page.getByRole("link", { name: "Events" }).click();
-  await expect(page).toHaveURL(/\/events$/);
+  await page.getByRole("link", { name: "Incidents" }).click();
+  await expect(page).toHaveURL(/\/incidents$/);
 
-  const form = page.getByRole("form", { name: "New test event" });
+  const form = page.getByRole("form", { name: "New incident" });
   await form.getByLabel("Title").fill(title);
-  await form.getByLabel("Zone").selectOption(DEMO.water);
+  await form.getByLabel("Zone").selectOption(zoneId);
   await form.getByLabel("Note").fill("synthetic packet, civil demo zone");
-  await form.getByRole("button", { name: "Create event" }).click();
+  await form.getByRole("button", { name: "Create incident" }).click();
   await expect(page.getByRole("link", { name: `Open ${title}` })).toBeVisible();
 
   await page.getByLabel("Show").selectOption("unlinked");
   await listItem(page, observationId).getByRole("button").click();
-  await expect(panel(page).getByTestId("observation-event")).toContainText("No event");
-  await panel(page).getByLabel("Event").selectOption({ label: title });
-  await panel(page).getByRole("button", { name: "Link to event" }).click();
+  await expect(panel(page).getByTestId("observation-event")).toContainText("No incident");
+  await panel(page).getByLabel("Incident").selectOption({ label: title });
+  await panel(page).getByRole("button", { name: "Assign to incident" }).click();
   await expect(panel(page).getByRole("link", { name: title })).toBeVisible();
 
   await panel(page).getByRole("link", { name: title }).click();
-  await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/incidents\/[0-9a-f-]{36}$/);
   await page.reload(); // the card is read from the API, not from client state
+  await expect(page.getByRole("region", { name: "Zone map" }).locator(`path.zone-${zoneId}`)).toBeVisible();
 
   const card = page.locator("article.event-card");
   await expect(card.getByRole("heading", { name: title })).toBeVisible();
@@ -91,17 +93,17 @@ test("create an event for a civil zone, link a synthetic observation and see its
   }
 });
 
-test("an observation without an event is shown as No event", async ({ page, request }) => {
+test("an observation without an incident is shown as No incident", async ({ page, request }) => {
   const observationId = await syntheticObservation(request);
 
-  await page.goto("/events");
+  await page.goto("/incidents");
   await page.getByLabel("Show").selectOption("unlinked");
 
   const item = listItem(page, observationId);
-  await expect(item).toContainText("No event");
+  await expect(item).toContainText("No incident");
   await expect(item).toContainText("synthetic");
   await item.getByRole("button").click();
-  await expect(panel(page).getByTestId("observation-event")).toHaveText("Event: No event");
+  await expect(panel(page).getByTestId("observation-event")).toHaveText("Incident: No incident");
   await expect(panel(page).getByRole("region", { name: "Origin" })).toContainText("synthetic");
-  await expect(panel(page).getByRole("button", { name: "Link to event" })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Assign to incident" })).toBeVisible();
 });
