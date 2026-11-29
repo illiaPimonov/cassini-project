@@ -13,6 +13,8 @@ public sealed class Zone
     public int Version { get; set; }
     /// <summary>Synthetic demonstration zone (seeded), shown with an explicit label.</summary>
     public bool IsDemo { get; set; }
+    /// <summary>Optional jsonb: where the geometry came from (source, scene ids, dates, bbox, CRS, method, synthetic).</summary>
+    public string? Provenance { get; set; }
     public List<Review> Reviews { get; set; } = [];
 }
 

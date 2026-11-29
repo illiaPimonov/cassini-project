@@ -112,7 +112,37 @@ again=$(node -e "const m=require('./contracts/fixtures/mock_v2.json');console.lo
   || fail "repeated replay changed the analysed observation"
 pass "mock_v2 via collector: analysis $(curl -fsS "$BASE/api/observations/$aobs" | json '`v${d.analysis.analyzerVersion} ${d.analysis.status}`') on observation and event card, kept after down && up and a repeat"
 
+echo "== 5b. Sentinel-2 demo (profile sentinel): interrupted run, then two runs -> 1 zone, 1 event, 1 observation"
+SENTINEL_RUN="docker compose --profile sentinel run --rm -T sentinel-demo"
+docker compose --profile sentinel build sentinel-demo >/dev/null 2>&1 || fail "sentinel-demo image did not build"
+$SENTINEL_RUN reset >/dev/null 2>&1 || fail "sentinel-demo reset failed"
+docker compose --profile sentinel run --rm -T -e SENTINEL_DEMO_STOP_AFTER=event sentinel-demo >/dev/null 2>&1 \
+  && fail "the interrupted run did not stop"
+result=$($SENTINEL_RUN 2>/dev/null | tail -1)
+[[ "$($SENTINEL_RUN 2>/dev/null | tail -1)" == "$result" ]] || fail "second sentinel-demo run returned other ids"
+sevent=$(echo "$result" | json 'd.eventId'); szone=$(echo "$result" | json 'd.zoneId'); sobs=$(echo "$result" | json 'd.observationId')
+szones=$(curl -fsS "$BASE/api/zones?bbox=15.68,50.71,15.78,50.76" | json \
+  "d.features.filter(f=>(f.properties.provenance||{}).scenario==='krkonose-snow-demo').map(f=>f.id).join()")
+[[ "$szones" == "$szone" ]] || fail "expected exactly zone $szone of the scenario, got '$szones'"
+sevents=$(curl -fsS "$BASE/api/events" | json "d.filter(e=>e.zoneId==='$szone').map(e=>e.id).join()")
+[[ "$sevents" == "$sevent" ]] || fail "expected exactly event $sevent for the zone, got '$sevents'"
+scard=$(curl -fsS "$BASE/api/events/$sevent" | json \
+  "[d.title,d.note,d.observations.map(o=>o.id).join(),d.observations.every(o=>o.simulated)].join('|')")
+[[ "$scard" == "Произошло происшествие X|Учебный сценарий. Изменение снежного покрова на демонстрационном участке|$sobs|true" ]] \
+  || fail "unexpected event card: $scard"
+[[ "$(curl -fsS "$BASE/api/observations/$sobs" | json 'd.analysis&&d.analysis.status')" == ok ]] || fail "demo observation has no analysis"
+pass "sentinel-demo: after an interrupted run and two runs exactly 1 zone, 1 event and 1 synthetic observation ($BASE/events/$sevent)"
+
+echo "== 5c. the Sentinel-2 demo survives docker compose down && up"
+docker compose down >/dev/null 2>&1
+docker compose up -d --wait >/dev/null 2>&1 || fail "docker compose up after down failed"
+[[ "$(curl -fsS "$BASE/api/events/$sevent" | json "d.zone.id+'|'+d.observations.map(o=>o.id).join()")" == "$szone|$sobs" ]] \
+  || fail "after down && up event $sevent lost its zone or observation"
+[[ "$($SENTINEL_RUN 2>/dev/null | tail -1)" == "$result" ]] || fail "demo rerun after down && up returned other ids"
+pass "sentinel-demo: zone, event and link survive down && up; a rerun changes nothing"
+
 echo "== 6. full Playwright e2e against the running stack (collector import through Compose)"
-(cd web && E2E_BASE_URL=http://localhost:3000 E2E_COLLECTOR="$COLLECTOR_RUN" npx playwright test --reporter=line) \
+(cd web && E2E_BASE_URL=http://localhost:3000 E2E_COLLECTOR="$COLLECTOR_RUN" E2E_SENTINEL="$SENTINEL_RUN" \
+  npx playwright test --reporter=line) \
   || fail "e2e against compose failed"
 pass "full e2e passed against docker compose"

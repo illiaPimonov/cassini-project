@@ -115,4 +115,25 @@ public class EventRulesTests
         Assert.DoesNotContain('+', token);
         Assert.DoesNotContain('/', token);
     }
+
+    [Fact]
+    public void Optional_client_id_is_kept()
+    {
+        var id = Guid.NewGuid();
+
+        Assert.True(EventRules.TryValidate(new CreateEventRequest("t", "2026-11-28T10:00:00Z", null, null, id.ToString()),
+            out var valid, out _));
+        Assert.Equal(id, valid.Id);
+        Assert.True(EventRules.TryValidate(new CreateEventRequest("t", "2026-11-28T10:00:00Z", null, null), out var noId, out _));
+        Assert.Null(noId.Id);
+    }
+
+    [Theory]
+    [InlineData("not-a-uuid")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public void Bad_client_id_is_rejected(string id)
+    {
+        Assert.False(EventRules.TryValidate(new CreateEventRequest("t", "2026-11-28T10:00:00Z", null, null, id), out _, out var error));
+        Assert.Contains("id", error);
+    }
 }

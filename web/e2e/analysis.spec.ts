@@ -85,6 +85,7 @@ test("mock_v2 imported through the collector shows its analysis on the observati
     data: { title, occurredAt: new Date().toISOString(), zoneId: DEMO.snow, note: "synthetic mock_v2 via collector" },
   });
   expect(created.status()).toBe(201);
+  expect((await created.json()).observations).toEqual([]);
 
   await page.goto("/events");
   await page.getByLabel("Show").selectOption("unlinked");
@@ -100,5 +101,7 @@ test("mock_v2 imported through the collector shows its analysis on the observati
 
   const card = page.locator("article.event-card");
   await expect(card.getByRole("heading", { name: title })).toBeVisible();
-  await expectMockV2Analysis(card.locator(`[data-observation-id="${observationId}"]`));
+  const linked = card.getByRole("region", { name: "Observations of the event" });
+  await expect(linked.locator("[data-observation-id]")).toHaveCount(1);
+  await expectMockV2Analysis(linked.locator(`[data-observation-id="${observationId}"]`));
 });

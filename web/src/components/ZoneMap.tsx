@@ -16,6 +16,19 @@ export interface ZoneMapProps {
   onRectangleDrawn: (bbox: BboxTuple) => void;
   /** Rectangle drawn but not saved yet. */
   draft: BboxTuple | null;
+  /** When set, the map fits these bounds (e.g. a zone opened by link). */
+  focus?: MapFocus | null;
+}
+
+/** Leaflet bounds [[south, west], [north, east]]. */
+export type MapFocus = [[number, number], [number, number]];
+
+function FocusController({ focus }: { focus: MapFocus | null | undefined }) {
+  const map = useMap();
+  useEffect(() => {
+    if (focus) map.fitBounds(focus, { padding: [24, 24] });
+  }, [focus, map]);
+  return null;
 }
 
 const UKRAINE_CENTER: LatLngTuple = [48.6, 31.2];
@@ -84,7 +97,7 @@ function RectangleDrawer({ active, onDrawn }: { active: boolean; onDrawn: ZoneMa
   );
 }
 
-export function ZoneMap({ zones, selectedId, onSelect, onBoundsChange, drawMode, onRectangleDrawn, draft }: ZoneMapProps) {
+export function ZoneMap({ zones, selectedId, onSelect, onBoundsChange, drawMode, onRectangleDrawn, draft, focus }: ZoneMapProps) {
   const drawModeRef = useRef(drawMode);
   drawModeRef.current = drawMode;
 
@@ -93,6 +106,7 @@ export function ZoneMap({ zones, selectedId, onSelect, onBoundsChange, drawMode,
     <MapContainer center={UKRAINE_CENTER} zoom={UKRAINE_ZOOM} className="map-inner">
       <TileLayer url={TILE_URL} attribution="&copy; OpenStreetMap contributors" />
       <BoundsReporter onBoundsChange={onBoundsChange} />
+      <FocusController focus={focus} />
       <RectangleDrawer active={drawMode} onDrawn={onRectangleDrawn} />
       {zones.map((z) => {
         const selected = z.id === selectedId;

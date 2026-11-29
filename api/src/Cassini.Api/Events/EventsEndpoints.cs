@@ -2,6 +2,7 @@ using System.Text.Json;
 using Cassini.Api.Data;
 using Cassini.Api.Ingest;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Cassini.Api.Events;
 
@@ -77,12 +78,31 @@ public static class EventsEndpoints
 
         var entity = new FieldEvent
         {
-            Id = Guid.NewGuid(), ZoneId = valid.ZoneId, Title = valid.Title, OccurredAt = valid.OccurredAt, Note = valid.Note,
-            CreatedAt = IsoTime.TruncateToMicroseconds(DateTimeOffset.UtcNow),
+            Id = valid.Id ?? Guid.NewGuid(), ZoneId = valid.ZoneId, Title = valid.Title, OccurredAt = valid.OccurredAt,
+            Note = valid.Note, CreatedAt = IsoTime.TruncateToMicroseconds(DateTimeOffset.UtcNow),
         };
-        db.FieldEvents.Add(entity);
-        await db.SaveChangesAsync(ct);
-        return Results.Created($"/events/{entity.Id}", await LoadCardAsync(db, entity.Id, ct));
+        if (valid.Id is null || !await db.FieldEvents.AnyAsync(f => f.Id == entity.Id, ct))
+        {
+            db.FieldEvents.Add(entity);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return Results.Created($"/events/{entity.Id}", await LoadCardAsync(db, entity.Id, ct));
+            }
+            catch (DbUpdateException ex) when (valid.Id is not null &&
+                                               ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                // Created concurrently by an identical or conflicting request; compare below.
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        // A repeated create (e.g. a demo re-run) is safe; reusing the id for other content is not.
+        var existing = await db.FieldEvents.AsNoTracking().SingleAsync(f => f.Id == entity.Id, ct);
+        if (existing.Title != entity.Title || existing.OccurredAt != entity.OccurredAt || existing.ZoneId != entity.ZoneId ||
+            existing.Note != entity.Note)
+            return Problem(StatusCodes.Status409Conflict, $"Event {entity.Id} already exists with different content.");
+        return Results.Ok(await LoadCardAsync(db, entity.Id, ct));
     }
 
     public const int MaxEvents = 200;

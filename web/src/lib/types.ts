@@ -22,6 +22,21 @@ export interface ZoneProperties {
   status: ZoneStatus;
   version: number;
   isDemo: boolean;
+  /** Where the geometry came from (e.g. two Copernicus Sentinel-2 scenes); null for hand-drawn zones. */
+  provenance?: ZoneProvenanceInfo | null;
+}
+
+export interface ZoneProvenanceInfo {
+  scenario?: string;
+  source: string;
+  sceneIds: string[];
+  dates: string[];
+  bbox?: number[];
+  crs?: string;
+  method?: string;
+  synthetic: boolean;
+  algorithmVersion?: number;
+  attribution?: string;
 }
 
 export interface ZoneFeature {

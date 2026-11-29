@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Cassini.Api.Data;
 using NetTopologySuite.Geometries;
 
@@ -20,7 +21,8 @@ public sealed record ZoneProperties(
     DateTimeOffset ObservedAt,
     string Status,
     int Version,
-    bool IsDemo);
+    bool IsDemo,
+    JsonElement? Provenance);
 
 public sealed record ZoneFeature(Guid Id, GeoJsonPolygon Geometry, ZoneProperties Properties)
 {
@@ -29,7 +31,7 @@ public sealed record ZoneFeature(Guid Id, GeoJsonPolygon Geometry, ZonePropertie
     public static ZoneFeature From(Zone z) => new(
         z.Id,
         GeoJsonPolygon.From(z.Geometry),
-        new ZoneProperties(z.Kind, z.Hypothesis, z.ObservedAt, z.Status, z.Version, z.IsDemo));
+        new ZoneProperties(z.Kind, z.Hypothesis, z.ObservedAt, z.Status, z.Version, z.IsDemo, ProvenanceJson.Read(z.Provenance)));
 }
 
 public sealed record ZoneFeatureCollection(IReadOnlyList<ZoneFeature> Features, bool Truncated)
@@ -49,6 +51,7 @@ public sealed record ZoneDetailProperties(
     string Status,
     int Version,
     bool IsDemo,
+    JsonElement? Provenance,
     IReadOnlyList<ReviewDto> Reviews);
 
 /// <summary>Zone card: the Feature plus its review history (oldest version first).</summary>
@@ -59,6 +62,6 @@ public sealed record ZoneDetail(Guid Id, GeoJsonPolygon Geometry, ZoneDetailProp
     public static ZoneDetail From(Zone z) => new(
         z.Id,
         GeoJsonPolygon.From(z.Geometry),
-        new ZoneDetailProperties(z.Kind, z.Hypothesis, z.ObservedAt, z.Status, z.Version, z.IsDemo,
+        new ZoneDetailProperties(z.Kind, z.Hypothesis, z.ObservedAt, z.Status, z.Version, z.IsDemo, ProvenanceJson.Read(z.Provenance),
             z.Reviews.OrderBy(r => r.ZoneVersion).Select(ReviewDto.From).ToList()));
 }

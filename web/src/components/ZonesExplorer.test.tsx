@@ -145,4 +145,26 @@ describe("ZonesExplorer", () => {
     expect(mapProps.drawMode).toBe(false);
     expect(mapProps.draft).toEqual([30, 50, 31, 51]);
   });
+
+  it("focuses the map on the zone given in the URL and opens its card", async () => {
+    fetchMock.mockResolvedValue(collection([]));
+    getZoneMock.mockResolvedValue({
+      ...detail("k1", { hypothesis: "Krkonose snow" }),
+      geometry: { type: "Polygon", coordinates: [[[15.7, 50.72], [15.78, 50.71], [15.75, 50.76], [15.7, 50.72]]] },
+    });
+    render(<ZonesExplorer focusZoneId="k1" />);
+
+    await waitFor(() => expect(mapProps.focus).toEqual([[50.71, 15.7], [50.76, 15.78]]));
+    expect(getZoneMock).toHaveBeenCalledWith("k1", expect.any(AbortSignal));
+    expect(mapProps.selectedId).toBe("k1");
+    expect(await screen.findByText("Krkonose snow")).toBeInTheDocument();
+  });
+
+  it("without a zone in the URL keeps the default view", async () => {
+    fetchMock.mockResolvedValue(collection([]));
+    render(<ZonesExplorer />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(mapProps.focus ?? null).toBeNull();
+  });
 });

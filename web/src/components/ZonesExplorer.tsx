@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchZones } from "@/lib/api";
+import { fetchZones, getZone } from "@/lib/api";
+import { polygonBounds } from "@/lib/geometry";
 import { toBboxParam, type Bounds } from "@/lib/bbox";
 import { formatUtc, KIND_LABELS, STATUS_COLORS } from "@/lib/format";
 import { createLatestRequest } from "@/lib/latestRequest";
@@ -10,8 +11,10 @@ import { CreateZoneForm } from "./CreateZoneForm";
 import { ZoneCard } from "./ZoneCard";
 import { ZoneFilters, type Filters } from "./ZoneFilters";
 import { ZoneMapLazy } from "./ZoneMapLazy";
+import type { MapFocus } from "./ZoneMap";
 
-export function ZonesExplorer() {
+/** <paramref name="focusZoneId"/> (from /?zone=<id>) moves the map to that zone and opens its card. */
+export function ZonesExplorer({ focusZoneId }: { focusZoneId?: string } = {}) {
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [filters, setFilters] = useState<Filters>({ status: "", sort: "newest" });
   const [refreshKey, setRefreshKey] = useState(0);
@@ -22,6 +25,7 @@ export function ZonesExplorer() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState(false);
   const [draft, setDraft] = useState<BboxTuple | null>(null);
+  const [focus, setFocus] = useState<MapFocus | null>(null);
   const latest = useRef(createLatestRequest());
 
   // Each map move or filter change starts a new request and aborts the previous one,
@@ -50,6 +54,21 @@ export function ZonesExplorer() {
       cancelled = true;
     };
   }, [bounds, filters, refreshKey]);
+
+  useEffect(() => {
+    if (!focusZoneId) return;
+    const controller = new AbortController();
+    getZone(focusZoneId, controller.signal)
+      .then((zone) => {
+        if (controller.signal.aborted) return;
+        setFocus(polygonBounds(zone.geometry));
+        setSelectedId(zone.id);
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) setLoadError(`Could not open zone ${focusZoneId}: ${e instanceof Error ? e.message : "Unexpected error."}`);
+      });
+    return () => controller.abort();
+  }, [focusZoneId]);
 
   useEffect(() => {
     const request = latest.current;
@@ -108,7 +127,7 @@ export function ZonesExplorer() {
         )}
 
         {selectedId && !draft && (
-          <ZoneCard zoneId={selectedId} onChanged={refresh} onClose={() => setSelectedId(null)} />
+          <ZoneCard key={selectedId} zoneId={selectedId} onChanged={refresh} onClose={() => setSelectedId(null)} />
         )}
 
         <h2 className="list-title">
@@ -154,6 +173,7 @@ export function ZonesExplorer() {
           drawMode={drawMode}
           onRectangleDrawn={onRectangleDrawn}
           draft={draft}
+          focus={focus}
         />
       </main>
     </div>

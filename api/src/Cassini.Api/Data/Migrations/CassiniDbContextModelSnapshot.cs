@@ -598,6 +598,10 @@ namespace Cassini.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("observed_at");
 
+                    b.Property<string>("Provenance")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("provenance");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")
