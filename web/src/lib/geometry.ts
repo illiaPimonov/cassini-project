@@ -10,3 +10,13 @@ export function polygonBounds(geometry: PolygonGeometry): [[number, number], [nu
     [Math.max(...lats), Math.max(...lons)],
   ];
 }
+
+/** Common Leaflet bounds of several polygons, or null when there are none. */
+export function zonesBounds(geometries: PolygonGeometry[]): [[number, number], [number, number]] | null {
+  if (geometries.length === 0) return null;
+  const all = geometries.map(polygonBounds);
+  return [
+    [Math.min(...all.map((b) => b[0][0])), Math.min(...all.map((b) => b[0][1]))],
+    [Math.max(...all.map((b) => b[1][0])), Math.max(...all.map((b) => b[1][1]))],
+  ];
+}

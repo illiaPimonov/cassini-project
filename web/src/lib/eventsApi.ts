@@ -152,6 +152,8 @@ export interface EventListItem {
   zoneId: string | null;
   createdAt: string;
   observationCount: number;
+  /** Kind of the zone whose incident this is; null without a zone. */
+  zoneKind: string | null;
 }
 
 export interface NewEvent {
@@ -204,4 +206,4 @@ export const linkObservation = (eventId: string, observationId: string) =>
 /** Badge text for the origin of a packet; mock and real data must never look alike. */
 export const provenanceLabel = (simulated: boolean) => (simulated ? "synthetic" : "real");
 
-export const NO_EVENT = "No event";
+export const NO_EVENT = "No incident";

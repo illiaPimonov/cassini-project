@@ -1,9 +1,7 @@
-import type { Metadata } from "next";
-import { EventPageView } from "@/components/events/EventPageView";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "CASSINI event card" };
-
+/** Old address of an incident page. */
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <EventPageView id={id} />;
+  redirect(`/incidents/${encodeURIComponent(id)}`);
 }

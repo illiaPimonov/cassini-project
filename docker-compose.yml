@@ -1,8 +1,9 @@
 # CASSINI demo stack: cassini-project + cassini-client.
-#   docker compose up                              -> map on http://localhost:3000, collector sends mock packets
+#   docker compose up                              -> map on http://localhost:3000; writes no data
+#   docker compose --profile sentinel up sentinel-demo -> the ten Crimea scenarios (zones, incidents, sound)
 #   docker compose --profile demo up generator     -> one synthetic day of humidity readings
-#   docker compose up collector                    -> repeat the mock import (same keys, no duplicates)
-# Start order: db healthy -> migrate (exits 0) -> api ready -> web and collector. Only web is published,
+#   COLLECTOR_ARGS=run docker compose --profile collector up collector -> live collector (needs ATT_TOKEN)
+# Start order: db healthy -> migrate (exits 0) -> api ready -> web. Only web is published,
 # on localhost:3000; /ingest is reachable only inside the Compose network (the web proxy does not forward it).
 # The collector is built from the cassini-client checkout (CASSINI_CLIENT_DIR, default ../cassini-client).
 name: cassini
@@ -116,9 +117,11 @@ services:
         RUN useradd --uid 10001 collector && mkdir /data && chown collector /data
         USER collector
         ENTRYPOINT ["python", "-m", "cassini_collector"]
-    # Default: deterministic mock import, retried while the API is unavailable (up to 10 min), then exit.
+    # Not part of plain `docker compose up` (profile collector). The default command only delivers what is already
+    # queued and never generates packets; the sentinel demo sends its own packets.
     # Live: COLLECTOR_ARGS=run COLLECTOR_RESTART=unless-stopped ATT_DEVICE_ID=... ATT_TOKEN=... in .env
-    command: ${COLLECTOR_ARGS:-mock --count 20 --seed 1 --start 2026-11-28T00:00:00Z --max-wait 600}
+    profiles: ["collector"]
+    command: ${COLLECTOR_ARGS:-flush --max-wait 600}
     environment:
       CASSINI_API_URL: http://api:8080
       COLLECTOR_QUEUE: /data/outbox.sqlite3
@@ -135,12 +138,12 @@ services:
     restart: ${COLLECTOR_RESTART:-no}
 
   sentinel-demo:
-    # One-shot Krkonose snow change demo (profile sentinel): reads demo/sentinel2/ (two Sentinel-2 L2A scenes),
-    # creates the zone and event through the API, sends a synthetic mock_v2 sound packet through the collector
-    # code and links it. Repeating the run converges to one zone, one event and one observation.
+    # One-shot Sentinel-2 change demo (profile sentinel): reads demo/sentinel2/crimea-NN/ (a real Sentinel-2 L2A frame
+    # and its copy with a simulated change), creates ten zones with their incidents through the API, sends 1-3
+    # synthetic sound packets per incident through the collector code and links them. Repeating the run converges.
     #   docker compose --profile sentinel up sentinel-demo
-    #   SENTINEL_ARGS="run --reset" docker compose --profile sentinel up sentinel-demo   # drop this scenario first
-    #   SENTINEL_ARGS="fetch --source earth-search" docker compose --profile sentinel run --rm sentinel-demo
+    #   SENTINEL_ARGS="run --reset" docker compose --profile sentinel up sentinel-demo   # drop the demo records first
+    #   SENTINEL_ARGS="fetch" docker compose --profile sentinel run --rm sentinel-demo   # re-download the frames
     image: cassini-sentinel-demo:local
     build:
       context: ./sentinel-demo
@@ -148,16 +151,16 @@ services:
         client: ${CASSINI_CLIENT_DIR:-../cassini-client}
         collector: ./collector
         analyzer: ${SENSOR_ANALYSIS_DIR:-../sensor-analysis}
-        contracts: ./contracts
     profiles: ["sentinel"]
     command: ${SENTINEL_ARGS:-run}
     environment:
       API_URL: http://api:8080
       SENTINEL_WEB_URL: http://localhost:3000
-      # Only used by `reset` / `run --reset`: deletes this scenario's zones and events (found by provenance).
+      # Only used by `reset` / `run --reset`: deletes the demo zones and incidents (found by provenance).
       SENTINEL_DATABASE_URL: "postgresql://${POSTGRES_USER:-cassini}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB:-cassini}"
     volumes:
       - ./demo/sentinel2:/data/sentinel2
+      - ./web/public/demo/sentinel2:/data/previews
     depends_on:
       api:
         condition: service_healthy

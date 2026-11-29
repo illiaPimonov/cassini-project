@@ -1,10 +1,9 @@
 # syntax=docker/dockerfile:1
-# One-shot Sentinel-2 snow change demo. Build contexts (see docker-compose.yml):
+# One-shot Sentinel-2 change demo (ten Crimea incidents). Build contexts (see docker-compose.yml):
 #   .          this directory (sentinel_demo package)
-#   client     cassini-client checkout (unchanged upstream decoder used by the collector)
+#   client     cassini-client checkout (unchanged upstream decoder: collector and sound packets)
 #   collector  ../collector (the same collector package as the collector service)
 #   analyzer   external acoustic analyzer checkout (only its features module, hash-checked)
-#   contracts  ../contracts (the mock_v2 fixture)
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 CASSINI_CLIENT_DIR=/app/client SENSOR_ANALYSIS_DIR=/app/analyzer
@@ -18,9 +17,8 @@ COPY --from=client *.py *.json client/
 COPY --from=collector cassini_collector cassini_collector
 COPY --from=analyzer src/*/processing/features.py analyzer/src/external/processing/features.py
 RUN python -m cassini_collector.analysis --check
-COPY --from=contracts fixtures/mock_v2.json contracts/fixtures/mock_v2.json
 COPY sentinel_demo sentinel_demo
-ENV SENTINEL_DATA_DIR=/data/sentinel2 SENTINEL_FIXTURE=/app/contracts/fixtures/mock_v2.json
+ENV SENTINEL_DATA_DIR=/data/sentinel2 SENTINEL_PREVIEW_DIR=/data/previews
 RUN useradd --uid 10001 demo
 USER demo
 ENTRYPOINT ["python", "-m", "sentinel_demo"]

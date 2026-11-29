@@ -18,19 +18,21 @@ Both projects are checked out side by side:
 ```
 
 ```bash
-cp .env.example .env                          # set your own POSTGRES_PASSWORD
-docker compose up                             # map on http://localhost:3000; the collector sends 20 mock packets
-docker compose --profile demo up generator    # one synthetic day of humidity readings
-docker compose up collector                   # repeat the mock import: same keys, no duplicates
+cp .env.example .env                                  # set your own POSTGRES_PASSWORD
+docker compose up                                     # map on http://localhost:3000; writes no data
+docker compose --profile sentinel up sentinel-demo    # the ten Crimea scenarios (zones, incidents, sound)
+docker compose --profile demo up generator            # optional: one synthetic day of humidity readings
 ```
 
-Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF Core migrations once and exits) -> `api` (ready when `/health/ready` passes) -> `web` and `collector`. Only `web` is published, on `localhost:3000` (127.0.0.1 and ::1); `api` and `db` are reachable only inside the Compose network. Data lives in the `pgdata` volume and survives `docker compose down && docker compose up` (do not pass `-v`).
+Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF Core migrations once and exits) -> `api` (ready when `/health/ready` passes) -> `web`. Only `web` is published, on `localhost:3000` (127.0.0.1 and ::1); `api` and `db` are reachable only inside the Compose network. Data lives in the `pgdata` volume and survives `docker compose down && docker compose up` (do not pass `-v`).
+
+Plain `docker compose up` adds no data: the collector is not started (profile `collector`) and the generator only runs in profile `demo`. The demo data comes from `sentinel-demo`, which sends its own sound packets through the collector code. On a fresh volume the stage 1 migrations still seed the three `[DEMO]` zones in Ukraine and the demo humidity device.
 
 ### Collector service
 
 - **Build.** `collector` is built with the cassini-client checkout as its build context (`CASSINI_CLIENT_DIR`, default `../cassini-client`). The `collector/` package of this repository is added through `additional_contexts`, and the upstream files are copied unchanged. The external acoustic analyzer (`SENSOR_ANALYSIS_DIR`, default `../sensor-analysis`) is a second additional context: only its features module is copied, and the build fails if it is missing or its hash differs from the pinned one.
-- **Mock mode (default).** It runs `mock --count 20 --seed 1 --start 2026-11-28T00:00:00Z --max-wait 600`. The 20 synthetic packets have deterministic keys. Delivery is retried while the API is unavailable, and the service exits when the queue is empty. No AllThingsTalk token is needed.
-- **Live mode.** Set `COLLECTOR_ARGS=run`, `COLLECTOR_RESTART=unless-stopped`, `ATT_DEVICE_ID` and `ATT_TOKEN` in `.env`. Only the `collector` service receives `ATT_TOKEN`.
+- **Not started by default.** The service is in profile `collector`. Its default command, `flush --max-wait 600`, only delivers what is already in the queue; there is no default mock import.
+- **Live mode.** Set `COLLECTOR_ARGS=run`, `COLLECTOR_RESTART=unless-stopped`, `ATT_DEVICE_ID` and `ATT_TOKEN` in `.env`, then `docker compose --profile collector up -d collector`. Only the `collector` service receives `ATT_TOKEN`.
 - **Queue.** The durable queue lives in the `collector-data` volume, so messages that were not delivered survive a restart.
 - **Write route.** `POST /ingest/messages` is reachable only inside the Compose network: `api` is not published, and the web proxy answers 404 for `/api/ingest/*`.
 
@@ -46,111 +48,111 @@ cd generator && npm test     # node:test, no dependencies
 
 ### Verifying the stack
 
-`scripts/verify-compose.sh` checks the Compose acceptance criteria end to end. It never removes the volume. The checks are:
-- start order and published ports;
-- three demo zones;
-- the generator run twice (288 readings, no duplicates);
-- a decision surviving `docker compose down && docker compose up`;
-- the collector: 20 synthetic observations, a repeated import with no duplicates, `/api/ingest` closed, `ATT_TOKEN` only in `collector`, an event link surviving `down && up`;
-- the external acoustic analysis: the collector image has the pinned analyzer, `mock_v2` is replayed through the Compose collector, `GET /observations/{id}` returns exactly the fixture's analysis, the observation is linked to an event, and after `down && up` the event still holds it with the same analysis; a repeated replay changes nothing;
-- the full Playwright suite against `http://localhost:3000`, with `E2E_COLLECTOR="docker compose run --rm -T --no-deps collector"` so the analysis scenario imports through the Compose collector.
+No test writes to the demo stack. `scripts/verify-compose.sh` only reads (and restarts the stack once with `down && up`, without `-v`):
+- start order, only `db`, `api` and `web` running, only `web` published;
+- `/api/ingest` closed through the proxy, `ATT_TOKEN` only in `collector`;
+- exactly the ten Crimea zones and ten incidents (one per zone, `Incident <8 hex>`), every observation linked to one of them, the scenario note, synthetic observations, all 20 previews served;
+- the same zones, incidents and observations after `docker compose down && docker compose up`.
 
-Real output of the last run (2026-11-29, macOS arm64, Docker Desktop):
+Run `docker compose --profile sentinel up sentinel-demo` first. Playwright is never run against the demo stack (see Web below).
 
-```
-PASS stack is up; migrate exited 0; api and web are healthy
-PASS only web is published, on localhost:3000 (127.0.0.1 and ::1)
-PASS map page renders and the API returns 3 demo zones in Ukraine
-Session closed at 2026-03-02T00:00:00Z. Total: 288 readings, 0 accepted, 288 duplicates.
-PASS 288 readings, 5-minute steps, sequences 1..288; the re-run added nothing
-PASS decision 'confirmed' (version 10) survived down && up
-PASS docker compose up delivered 20 synthetic observations through the collector
-PASS repeated import: queue empty, nothing rejected, still 20 observations
-PASS /ingest is not reachable from outside (proxy 404, api unpublished); ATT_TOKEN only reaches collector
-PASS event link survived down && up; collector re-run after restart added nothing
-PASS mock_v2 via collector: analysis v1 ok on observation and event card, kept after down && up and a repeat
-  11 passed (9.7s)
-PASS full e2e passed against docker compose
-```
+## Stage 5: a zone is an incident
 
-The generator line shows duplicates because the volume already held that day from earlier runs. The collector restart scenario was also checked by hand in Compose:
-1. With `api` stopped, `docker compose run --rm --no-deps collector mock --count 3 ...` printed `{"pending": 3, "review": 0}`.
-2. After `api` became healthy, a new `collector flush` process using the same queue volume printed `{"pending": 0, "review": 0}`.
-3. A repeated import also printed `{"pending": 0, "review": 0}`.
-4. The API then held exactly 3 observations from 3 distinct raw messages for that device.
+- A change zone found on satellite imagery is an **incident**: acoustic sensors are dispatched to it (scenario only, not modelled), and their observations are assigned to the incident. A zone has at most one incident (`ingest.field_events.zone_id` is unique; a second one is 409).
+- The incident number is `Incident <8 hex>`: the first 8 hex digits of SHA-256 of the zone id, so it is stable across reruns.
+- Web: the **Incidents** tab (`/incidents`, old `/events` links redirect) lists incidents with number, time, zone kind and observation count, and the unassigned observations with **Assign to incident**. The zone card shows its incident and the acoustic observations; the incident page (`/incidents/<id>`) shows a mini-map of the zone polygon and the **Acoustic** section.
+- The map's first view without `?zone=` fits all existing zones (they may lie outside the default view of Ukraine).
+- All product text is English (`web/src/test/englishOnly.test.ts` scans the web sources for Cyrillic).
 
-## Stage 4: Sentinel-2 snow change demo (Krkonose)
+## Sentinel-2 demo: ten incidents in Crimea (stage 6)
 
-One exercise scenario on a civil area of the Krkonose ridge (Snezka / Lucni bouda, Czech Republic): two Copernicus Sentinel-2 L2A scenes give a snow-cover change polygon, which becomes a zone, an event «Произошло происшествие X» and one synthetic sound observation linked to it.
+Ten exercise scenarios on natural areas of Crimea (plateaus, lakes, the Sivash lagoon, steppe, reserves). Each one is a real Copernicus Sentinel-2 L2A frame of about 3 x 3 km and a copy of it with a **simulated** compact change; the change detection finds the patch, which becomes a zone and its incident `Incident <8 hex>`. Acoustic sensors are "dispatched" to the zone (scenario only): 1-3 synthetic sound packets per incident, 20 in total, go through the collector and are linked to the incident.
+
+The earlier single Krkonose (Czech Republic) scenario of stage 4 was removed: the demo covers Ukrainian territory only.
 
 ### Run
 
 ```bash
 docker compose up -d --wait                                   # the usual stack (map on http://localhost:3000)
-docker compose --profile sentinel up sentinel-demo            # zone + event + synthetic sound + link; safe to repeat
+docker compose --profile sentinel up sentinel-demo            # 10 zones + 10 incidents + 20 sound packets + links; safe to repeat
+SENTINEL_ARGS="run --reset" docker compose --profile sentinel up sentinel-demo   # delete the demo records first, then run
 ```
 
-Open the event: <http://localhost:3000/events/9520210f-847c-5656-aca8-67fa87b2eb38>, or the zone on the map: <http://localhost:3000/?zone=560546d5-1aed-593a-8813-d8874a79901d>. The ids are deterministic (UUIDv5), so they stay the same for the committed input. From the zone card, **Events** opens the event; the event card links back with **Show zone on map**.
+Open the map: <http://localhost:3000/> (the first view fits all zones, so it opens on Crimea) or the list of incidents: <http://localhost:3000/incidents>. Ids are deterministic (UUIDv5 of scenario, case, source, scene ids, bbox, CRS and algorithm version), so the links stay the same for the committed input.
 
-Other commands (same service):
+`--reset` (or the `reset` command) deletes only the demo zones and incidents, found by `provenance.scenario` (`crimea-demo`, and the old `krkonose-snow-demo` if a database still has it); the demo observations stay in ingest, unlinked, and a new run links them again.
 
-```bash
-SENTINEL_ARGS="fetch --source earth-search" docker compose --profile sentinel run --rm sentinel-demo  # re-download the pair (network)
-SENTINEL_ARGS="fetch --source synthetic"    docker compose --profile sentinel run --rm sentinel-demo  # two generated rasters, offline
-SENTINEL_ARGS="run --reset"                 docker compose --profile sentinel up sentinel-demo        # drop this scenario first, then run
-```
+`fetch` (network) re-downloads the frames and rebuilds the synthetic copies and previews: `cd sentinel-demo && .venv/bin/python -m sentinel_demo fetch [--case crimea-01 ...]`, or `SENTINEL_ARGS="fetch" docker compose --profile sentinel run --rm sentinel-demo`. `run` works offline from the committed files.
 
-`--reset` (or the `reset` command) deletes only this scenario's zones and events, found by `provenance.scenario = krkonose-snow-demo`; the demo observation stays in ingest, unlinked. A different source or scene pair gives a new zone id, so reset before switching sources. `cdse` (Copernicus Data Space Process API) is reserved: it needs `CDSE_CLIENT_ID` / `CDSE_CLIENT_SECRET` in the local environment and is not implemented yet.
+### Frames
 
-### Input data
+Source: Earth Search STAC (`https://earth-search.aws.element84.com/v1`, collection `sentinel-2-c1-l2a`), Cloud-Optimized GeoTIFFs on AWS Open Data, no credentials; only the window is read (HTTP range requests). Per case the clearest frame of the season over the point is used, provided the window has at most 1 % cloud, shadow or no-data pixels (SCL). Seasons: snow cases use snow-free autumn frames (snow is the simulated change), water and vegetation cases spring frames.
 
-| | before | after |
-|---|---|---|
-| Scene | `S2A_T33UWS_20250322T100138_L2A` | `S2B_T33UWS_20250427T101242_L2A` |
-| Acquired (UTC) | 2025-03-22 10:06:47 | 2025-04-27 10:16:33 |
-| Processing baseline | 05.11 | 05.11 |
+| Case | Kind | Place | Point (lat, lon) | Scene | Acquired (UTC) | Scene cloud | CRS | Changed pixels |
+|---|---|---|---|---|---|---|---|---|
+| crimea-01 | snow | Ai-Petri plateau | 44.470, 34.020 | `S2C_T36TWQ_20250922T083737_L2A` | 2025-09-22 08:48 | 0.00 % | EPSG:32636 | 1976 |
+| crimea-02 | snow | Chatyr-Dag | 44.750, 34.300 | `S2A_T36TXQ_20250924T084643_L2A` | 2025-09-24 08:48 | 0.00 % | EPSG:32636 | 1781 |
+| crimea-03 | snow | Karabi plateau | 44.870, 34.600 | `S2A_T36TXQ_20250924T084643_L2A` | 2025-09-24 08:48 | 0.00 % | EPSG:32636 | 1319 |
+| crimea-04 | water | Lake Sasyk-Sivash | 45.180, 33.530 | `S2B_T36TWR_20250609T084325_L2A` | 2025-06-09 08:47 | 0.01 % | EPSG:32636 | 1326 |
+| crimea-05 | water | Sivash lagoon | 45.735, 34.750 | `S2C_T36TXR_20250415T084550_L2A` | 2025-04-15 08:47 | 0.03 % | EPSG:32636 | 1797 |
+| crimea-06 | water | Lake Aktash | 45.380, 35.830 | `S2B_T36TYR_20250430T084046_L2A` | 2025-04-30 08:47 | 0.01 % | EPSG:32636 | 1838 |
+| crimea-07 | water | Lake Koyash (Opuk) | 45.040, 36.190 | `S2B_T36TYR_20250606T083407_L2A` | 2025-06-06 08:37 | 0.72 % | EPSG:32636 | 2020 |
+| crimea-08 | vegetation | Tarkhankut steppe | 45.340, 32.580 | `S2A_T36TVR_20250420T085541_L2A` | 2025-04-20 08:57 | 0.01 % | EPSG:32636 | 1544 |
+| crimea-09 | vegetation | Kazantip reserve | 45.470, 35.850 | `S2B_T36TYR_20250430T084046_L2A` | 2025-04-30 08:47 | 0.01 % | EPSG:32636 | 1380 |
+| crimea-10 | vegetation | Bakhchysarai valley slopes | 44.720, 33.920 | `S2B_T36TWQ_20250430T084046_L2A` | 2025-04-30 08:47 | 0.17 % | EPSG:32636 | 1618 |
 
-- Source: Earth Search STAC (`https://earth-search.aws.element84.com/v1`, collection `sentinel-2-c1-l2a`), Cloud-Optimized GeoTIFFs on AWS Open Data, no credentials. Only the window of the area is read (HTTP range requests).
-- Area (WGS84): 15.68, 50.71, 15.78, 50.76. Grid: EPSG:32633, 20 m, aligned with the tile grid, 283 x 356 pixels.
-- Bands: B03 (green, 10 m, averaged to 20 m), B11 (swir16), SCL. Reflectance = DN x 0.0001 - 0.1, taken from `raster:bands` of each item (not guessed); DN 0 is no data.
-- Files: `demo/sentinel2/{before,after}/{green,swir16,scl}.tif` and `manifest.json` (656 KB). `run` works offline from them.
-- **Real data, no simulation.** The pair was found well within the 45-minute timebox, so the synthetic fallback (`prepare-synthetic`) was not needed and was not built. With `--source synthetic`, the zone and the card say «Симулированное изменение на снимке Copernicus Sentinel-2».
+- Grid: the scene's UTM zone (all ten tiles are in zone 36, EPSG:32636; crimea-07 at 36.19 E lies on tile 36TYR, so it is in 32636 too), 20 m, 150 x 150 pixels; bands B02, B03, B04, B08, B11 and SCL. Reflectance = DN x scale + offset from `raster:bands` of the item.
+- Points were moved from the specification where needed: crimea-05 (Sivash) to 45.735, 34.750, because the original point 45.50, 34.55 is farmland (no water within 15 km); crimea-01, crimea-04, crimea-08, crimea-09, crimea-10 by a few km to stay on the plateau, lake, steppe or forest and away from villages, the Ai-Petri station and Bakhchysarai.
+- Files: `demo/sentinel2/crimea-NN/{before,after}/*.tif` and `manifest.json` (about 2 MB in total); previews `web/public/demo/sentinel2/crimea-NN/{before,after}.png` (true colour B04/B03/B02 at 10 m, 512 px).
 
 Contains modified Copernicus Sentinel data 2025.
 
-### Method
+### Simulated change
 
-- Snow: SCL = 11 or NDSI = (B03 - B11) / (B03 + B11) > 0.4. Excluded: SCL 0, 1, 3, 8, 9, 10 (no data, saturated, cloud shadow, clouds, cirrus) and missing band data.
-- Change: snow on exactly one of the two dates, the pixel valid on both. The largest 4-connected component of at least 20 000 m2 is vectorised (`rasterio.features.shapes`); holes below that area are filled, the outline is simplified (10 m), reprojected to EPSG:4326 and sent to `POST /zones` as a GeoJSON polygon (`[lon, lat]`). The API validates it again (closed rings, `ST_IsValid`, area > 0, at most 1000 vertices).
-- The CRS, transform and size of all bands and both scenes are checked first; a mismatch stops with a message that names what differs. No change: exit code 3, nothing is created.
-- Result for the committed pair: 63 % of the area is snow on 2025-03-22, 3 % on 2025-04-27; the largest change component has 43 766 pixels (17.5 km2). Its straight west and south edges are the edges of the analysed window, not of the melt.
-- Provenance stored with the zone (`GET /zones/{id}` -> `properties.provenance`): source, scene ids, dates, bbox, CRS, resolution, method, `synthetic`, algorithm version, changed pixels, area, attribution. The zone card shows it with the attribution.
+- The "after" frame is a copy of the real frame with a patch (`sentinel_demo/synthetic.py`): an irregular, star-shaped blob of 0.4-0.9 km2 whose shape (five harmonics), size and texture come from the case seed. It is placed where the window has most of the matching surface: snow on land, a dried lake bed only on water pixels, vegetation loss only on vegetated pixels.
+- The manifest, the zone provenance, the map and the cards say **Simulated change on Copernicus Sentinel-2 imagery**; provenance holds `synthetic: true`, the source scene id, the dates, bbox, CRS, method and the preview paths.
+- Detection (`sentinel_demo/change.py`): snow = SCL 11 or NDSI > 0.4; water = SCL 6 or NDWI > 0.2; vegetation = NDVI > 0.4 and not water. SCL 0, 1, 3, 8, 9, 10 are excluded. The largest 4-connected change component of at least 20 000 m2 is vectorised, simplified, reprojected to EPSG:4326 and sent to `POST /zones` as a GeoJSON polygon.
 
 ### Sound
 
-The event gets one **synthetic** acoustic observation: the shared `mock_v2` packet, sent through the collector code (`replay`: decoding, external analysis, queue, `POST /ingest/messages`), moved by whole hours to the after-scene time and placed at a point inside the zone. Its device id derives from the zone id, so the ingest key is stable and a rerun does not add a second observation. The cards show its time, the acoustic features, the analysis and the `synthetic` badge. There is no audio and no classification.
+Per incident 1-3 synthetic v2 packets (`sentinel_demo/sound.py`), devices `sensor-<case-id>-<n>`, encoded with the unchanged cassini-client encoder: impulse types none, single, dual and periodic, levels, band shares and frequencies within the protocol ranges, fixed by the case seed. They are sent 2-13 hours after the frame time (one day), placed inside the zone, and go through the collector (`replay`: decoding, external analysis, queue, `POST /ingest/messages`, `simulated: true`, `sourceSystem: cassini-mock`). There is no audio and no classification.
 
-**Not done on purpose:** the ТЗ label «Симулированный результат: Rain, 82%». There is no classifier in the system, and a number that looks like a classifier output would mislead even when marked as simulated.
+**Not done on purpose:** the specification's label "Simulated result: Rain, 82%". There is no classifier in the system, and a number that looks like a classifier output would mislead even when marked as simulated.
 
 ### Idempotency
 
-Zone and event are created with client ids (`POST /zones` and `POST /events` accept an optional `id`: new -> 201, same content -> 200, other content -> 409). The observation has a deterministic ingest key, and `PUT /events/{id}/observations/{obsId}` is idempotent. A rerun, and a rerun after a run that stopped after the zone, the event or the sound, ends with exactly one zone, one event and one linked observation (`sentinel-demo/tests/test_demo_integration.py`, `scripts/verify-compose.sh` step 5b).
+Zones and incidents are created with client ids (new -> 201, same content -> 200, other content -> 409), each observation has a deterministic ingest key (device + platform time), and linking is idempotent. Two runs, and a rerun after a run stopped after the zone, the incident or the sound, end with exactly 10 zones, 10 incidents and 20 linked observations (`sentinel-demo/tests/test_demo_integration.py`, `scripts/verify-compose.sh` step 5b).
 
-### Stage 4 test results (2026-11-29)
+### Demo stack: read-only tests (2026-11-29)
+
+The demo stack holds only the ten Crimea scenarios, and no test writes to it. The e2e specs and `scripts/verify-compose.sh` steps that created zones, reviews, incidents, sessions or observations were removed, and the collector no longer sends 20 mock packets on `docker compose up`. The demo database was cleaned once (after a `pg_dump` backup to a git-ignored `backup-<timestamp>.sql`).
 
 | Suite | Command | Result |
 |---|---|---|
 | .NET unit | `dotnet test api/tests/Cassini.Api.UnitTests` | 237 passed |
-| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 230 passed |
-| Web unit (Vitest) | `cd web && npm test` | 21 files, 121 tests passed |
-| Web build | `cd web && npm run build` | ok |
-| Playwright, local backend | `cd web && npx playwright test` | 12 passed (incl. `sentinel.spec.ts`) |
-| sentinel-demo (Python 3.12) | `cd sentinel-demo && .venv/bin/python -m pytest -q tests` | 34 passed, 5 skipped without a real API |
-| sentinel-demo against a real API + collector | `SENTINEL_API_URL_E2E=... SENTINEL_DATABASE_URL_E2E=... SENTINEL_COLLECTOR=... pytest -q tests` | 39 passed |
-| sentinel-demo image from scratch | `docker compose --profile sentinel build --no-cache sentinel-demo` | ok |
-| Compose | `scripts/verify-compose.sh` | all PASS, incl. 5b (interrupted run + two runs -> 1/1/1), 5c (survives `down && up`), 12/12 e2e |
+| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 235 passed |
+| Web unit (Vitest) | `cd web && npx vitest run` | 137 passed |
+| Playwright, local backend (runs `next build`) | `cd web && npx playwright test` | 2 passed (`crimea.spec.ts`, read-only) |
+| sentinel-demo | `cd sentinel-demo && .venv/bin/python -m pytest -q tests` | 55 passed, 5 skipped (real-API variants) |
+| Collector | `cd collector && .venv/bin/python -m pytest -q tests` | 96 passed, 10 skipped (real-API variants) |
+| Compose, read-only | `scripts/verify-compose.sh` | all PASS: only db, api, web run; 10 Crimea zones, 10 incidents, 20 linked observations; same after `down && up` |
 
-**Checked in a browser.** Only headless Chromium (Playwright), against the Compose stack: the e2e test and screenshots of `/?zone=...` and of the event page. They show the polygon over the Krkonose ridge on the map, the zone card with the scene ids, dates and the Copernicus attribution, the link to the event, the event with its title, note and exactly one `synthetic` observation with features and analysis, and the same after reload. Map tiles are stubbed in the e2e and were real OpenStreetMap tiles in the screenshots. Nothing was checked by hand in a desktop browser.
+**Checked in a browser** (headless Chromium, read-only, screenshots): `/` shows ten zone markers in Crimea and "Zones in view: 10"; `/incidents` lists only `Incident <8 hex>` entries of the Crimea zones, with no test records and no Cyrillic product text.
+
+### Stage 5-6 test results (2026-11-29)
+
+| Suite | Command | Result |
+|---|---|---|
+| .NET unit | `dotnet test api/tests/Cassini.Api.UnitTests` | 237 passed |
+| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 235 passed (incl. one incident per zone, 409, concurrent creates) |
+| Web unit (Vitest) | `cd web && npx vitest run` | 137 passed (incl. the Cyrillic scan of web sources) |
+| Playwright, local backend (runs `next build`) | `cd web && npx playwright test` | 13 passed (incl. `crimea.spec.ts`) |
+| sentinel-demo (Python 3.12) with a real API + collector | `SENTINEL_API_URL_E2E=... SENTINEL_DATABASE_URL_E2E=... SENTINEL_COLLECTOR=... pytest -q tests` | 60 passed: two runs, runs stopped after zone / incident / sound, and reset each end with 10 zones, 10 incidents, 20 observations |
+| Compose, by hand | two runs, `docker compose down && docker compose up`, a third run | identical results; 10 zones, 10 incidents, 20 observations; links survive; previews served with 200 |
+| Compose script | `scripts/verify-compose.sh` | all PASS, incl. 5b (interrupted run + two runs -> 10 zones, 10 incidents, 20 observations, previews served), 5c (survives `down && up`), 13/13 e2e against Compose. Before the run the seed demo zones and the demo humidity device were restored in the local database (they had been deleted there); the script now gives every incident its own civil test zone, since a zone has one incident |
+| Cyrillic | `grep -rnP '[\x{0400}-\x{04FF}]' api/src web/src web/app web/e2e sentinel-demo/sentinel_demo sentinel-demo/tests demo collector/cassini_collector docker-compose.yml README.md` | no matches |
+
+**Checked in a browser.** Only headless Chromium (Playwright) against the Compose stack with real OpenStreetMap tiles, using screenshots: `/` opens on Crimea with ten zones (each with a marker, since the ~1 km polygons are a few pixels at that zoom); a zone card shows the simulation label, the scene ids, the before/after previews (both loaded, 512 px), the incident `Incident <8 hex>` and its acoustic observations; the incident page shows the mini-map with the polygon, the previews, the note and the Acoustic section with features, analysis and impulses; `/incidents` lists the incidents. No product text contains Cyrillic; the only Cyrillic on screen is place names drawn in the OpenStreetMap tiles. Nothing was checked by hand in a desktop browser.
 
 ### Stage 3 test results (2026-11-29)
 
@@ -427,21 +429,17 @@ npm run e2e           # Playwright, see below
 - The event card (`/events/{id}`) shows the event, its zone summary ("No zone" without one) and the full details of every linked observation. There is no audio player, because packets carry acoustic features, not recordings.
 - The proxy never forwards `/api/ingest/*`: it returns 404 in any letter case, with or without empty segments. Only the collector writes, from inside the Compose network.
 - Tiles come from `NEXT_PUBLIC_TILE_URL` (default OpenStreetMap).
-- The UI text is in English. The specification's Russian strings are shown as "No measurements" (Нет измерений), "No event" (Без события), and the badges `synthetic` / `real` (синтетический / реальный).
+- All product text is in English: for example "No measurements", "No incident" and the badges `synthetic` / `real`.
 
 ### End-to-end tests
 
-By default `npm run e2e` starts a throwaway PostGIS container and the API (`e2e/backend.sh`, needs Docker and the .NET SDK), builds the web app and runs it on port 3100. To run against an already running stack instead:
+The e2e tests only read: they never create zones, reviews, incidents, sessions or observations. `npm run e2e` starts a throwaway PostGIS container and the API (`e2e/backend.sh`, needs Docker and the .NET SDK), builds the web app and runs it on port 3100. Before the tests, `e2e/global-setup.ts` loads the ten Crimea scenarios into that throwaway database with `sentinel-demo/.venv` and `collector/.venv`; it does nothing when `E2E_BASE_URL` is set.
 
-```bash
-E2E_BASE_URL=http://localhost:3000 npm run e2e
-```
+Do not point `E2E_BASE_URL` at the demo stack. Use `scripts/verify-compose.sh` for read-only checks of it.
 
 Tile requests are intercepted with `page.route` and answered with a local stub (`e2e/assets/tile.png`); any other external request is blocked, so the tests never depend on the network.
 
-`e2e/events.spec.ts` covers the events flow. Synthetic packets cannot go through the browser proxy, so the test posts them straight to the API: the throwaway API of `e2e/backend.sh`, or `E2E_API_URL` if set. Against a Compose stack without `E2E_API_URL` it uses an unlinked synthetic observation the collector delivered, and skips if there is none. The tests check three things:
-- the proxy answers 404 for `/api/ingest/messages`;
-- create an event for the demo water zone, link a synthetic observation, open the card after a reload and see its origin, features and impulses;
-- an observation without an event is shown as "No event".
-
-`e2e/analysis.spec.ts` imports `mock_v2` through the real collector (`collector replay`: decoding, external analysis, durable queue, HTTP delivery), checks the exact analysis on the observation, links it to an event and checks the same analysis on the event card after a reload. Locally it runs `collector/.venv` against the throwaway API; against a running stack set `E2E_COLLECTOR` (for Compose: `docker compose run --rm -T --no-deps collector`), otherwise it is skipped.
+`e2e/crimea.spec.ts` finds the scenarios through `GET /api/zones`, `GET /api/events` and `GET /api/events/{id}` and checks:
+- `/` shows the ten Crimea zones (polygon, marker, list entry) without parameters, with no Cyrillic text;
+- a zone card shows the simulation note, the scene id, the Copernicus attribution, the loaded before/after previews, its incident number and acoustic observations;
+- the incident page (also after a reload) shows the mini-map with the polygon and previews, the title and note, and only its own observations with the `synthetic` badge, features and analysis status `ok`.

@@ -47,7 +47,9 @@ public sealed record EventCard(
 
 public sealed record LinkResult(Guid EventId, Guid ObservationId, bool Changed);
 
-public sealed record EventListItem(Guid Id, string Title, DateTimeOffset OccurredAt, Guid? ZoneId, DateTimeOffset CreatedAt, int ObservationCount)
+/// <summary>An event; with a zone it is that zone's incident (one per zone), with the zone kind for the incident list.</summary>
+public sealed record EventListItem(
+    Guid Id, string Title, DateTimeOffset OccurredAt, Guid? ZoneId, DateTimeOffset CreatedAt, int ObservationCount, string? ZoneKind)
 {
     public string Href => $"/events/{Id}";
 }
@@ -83,17 +85,22 @@ public static class EventsEndpoints
         };
         if (valid.Id is null || !await db.FieldEvents.AnyAsync(f => f.Id == entity.Id, ct))
         {
+            if (await ZoneIncidentConflictAsync(db, entity, ct) is { } taken)
+                return taken;
             db.FieldEvents.Add(entity);
             try
             {
                 await db.SaveChangesAsync(ct);
                 return Results.Created($"/events/{entity.Id}", await LoadCardAsync(db, entity.Id, ct));
             }
-            catch (DbUpdateException ex) when (valid.Id is not null &&
-                                               ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
             {
-                // Created concurrently by an identical or conflicting request; compare below.
+                // Created concurrently: the same id (compare below) or another incident of the same zone (409).
                 db.ChangeTracker.Clear();
+                if (pg.ConstraintName == ZoneIncidentIndex && await ZoneIncidentConflictAsync(db, entity, ct) is { } raced)
+                    return raced;
+                if (valid.Id is null)
+                    throw;
             }
         }
 
@@ -105,6 +112,21 @@ public static class EventsEndpoints
         return Results.Ok(await LoadCardAsync(db, entity.Id, ct));
     }
 
+    /// <summary>Unique index of ingest.field_events(zone_id): a zone has at most one incident.</summary>
+    private const string ZoneIncidentIndex = "ix_field_events_zone_id";
+
+    /// <summary>409 when the zone of <paramref name="candidate"/> already has an incident with another id.</summary>
+    private static async Task<IResult?> ZoneIncidentConflictAsync(CassiniDbContext db, FieldEvent candidate, CancellationToken ct)
+    {
+        if (candidate.ZoneId is not { } zoneId)
+            return null;
+        var existing = await db.FieldEvents.AsNoTracking().Where(f => f.ZoneId == zoneId && f.Id != candidate.Id)
+            .Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
+        return existing is { } other
+            ? Problem(StatusCodes.Status409Conflict, $"Zone {zoneId} already has incident {other}; a zone has one incident.")
+            : null;
+    }
+
     public const int MaxEvents = 200;
 
     /// <summary>Newest test events first, for choosing where to link an observation.</summary>
@@ -113,7 +135,8 @@ public static class EventsEndpoints
             .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)
             .Take(MaxEvents)
             .Select(e => new EventListItem(e.Id, e.Title, e.OccurredAt, e.ZoneId, e.CreatedAt,
-                db.Observations.Count(o => o.FieldEventId == e.Id)))
+                db.Observations.Count(o => o.FieldEventId == e.Id),
+                db.Zones.Where(z => z.Id == e.ZoneId).Select(z => z.Kind).FirstOrDefault()))
             .ToListAsync(ct));
 
     private static async Task<IResult> GetEventAsync(Guid id, CassiniDbContext db, CancellationToken ct) =>

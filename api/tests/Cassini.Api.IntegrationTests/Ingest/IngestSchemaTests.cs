@@ -160,7 +160,7 @@ public sealed class IngestSchemaTests(PostGisFixture pg) : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("""{"payload":"0c35","nested":{"list":[1,2.5,-121.5,null,true],"big":123456789012345678901234567890},"text":"Київ ✓"}""")]
+    [InlineData("""{"payload":"0c35","nested":{"list":[1,2.5,-121.5,null,true],"big":123456789012345678901234567890},"text":"Zürich é ✓"}""")]
     [InlineData("\"F4082100F20310281F0000000000000000000000\"")]
     [InlineData("true")]
     [InlineData("[1,2,3]")]
@@ -255,6 +255,23 @@ public sealed class IngestSchemaTests(PostGisFixture pg) : IAsyncLifetime
             """));
 
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, state);
+    }
+
+    [Fact]
+    public async Task Field_event_zone_is_unique_one_incident_per_zone()
+    {
+        var zone = Guid.NewGuid();
+        await Sql.ExecAsync(_cs, $"""
+            INSERT INTO zones (id, kind, geometry, hypothesis, observed_at, status, version, is_demo)
+            VALUES ('{zone}', 'snow', ST_MakeEnvelope(15, 50, 15.1, 50.1, 4326), 'h', '2026-11-28T10:00:00Z', 'pending', 1, false)
+            """);
+        string Insert() => $"""
+            INSERT INTO ingest.field_events (id, zone_id, title, occurred_at, created_at)
+            VALUES (gen_random_uuid(), '{zone}', 'Incident', '2026-11-28T10:00:00Z', now())
+            """;
+        await Sql.ExecAsync(_cs, Insert());
+
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, await SqlStateOf(() => Sql.ExecAsync(_cs, Insert())));
     }
 
     private static string AnalysisInsert(string observationId, string status = "'ok'", string errorCode = "NULL",

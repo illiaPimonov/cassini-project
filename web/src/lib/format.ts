@@ -1,6 +1,9 @@
 import type { ZoneKind, ZoneStatus } from "./types";
 
 /** "2026-01-15T09:00:00+00:00" -> "2026-01-15 09:00 UTC" */
+/** Label of a change simulated on a real frame. */
+export const SIMULATION_NOTE = "Simulated change on Copernicus Sentinel-2 imagery";
+
 export function formatUtc(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;

@@ -3,7 +3,7 @@ import { ZoneProvenance } from "./ZoneProvenance";
 import type { ZoneProvenanceInfo } from "@/lib/types";
 
 const real: ZoneProvenanceInfo = {
-  scenario: "krkonose-snow-demo",
+  scenario: "crimea-demo",
   source: "earth-search",
   sceneIds: ["S2A_T33UWS_20250322T100138_L2A", "S2B_T33UWS_20250427T101242_L2A"],
   dates: ["2025-03-22T10:06:47.602000Z", "2025-04-27T10:16:33.123000Z"],
@@ -28,18 +28,29 @@ describe("ZoneProvenance", () => {
     expect(section).toHaveTextContent("EPSG:32633");
     expect(section).toHaveTextContent("NDSI>0.4");
     expect(screen.getByTestId("copernicus-attribution")).toHaveTextContent("Contains modified Copernicus Sentinel data 2025");
-    expect(section).not.toHaveTextContent("Симулированное изменение");
+    expect(section).not.toHaveTextContent("Simulated change");
   });
 
   it("labels a synthetic change as simulated", () => {
     render(<ZoneProvenance provenance={{ ...real, synthetic: true, source: "synthetic" }} />);
 
-    expect(screen.getByTestId("simulation-note")).toHaveTextContent("Симулированное изменение на снимке Copernicus Sentinel-2");
+    expect(screen.getByTestId("simulation-note")).toHaveTextContent("Simulated change on Copernicus Sentinel-2 imagery");
   });
 
   it("falls back to the attribution with the year of the last scene", () => {
     render(<ZoneProvenance provenance={{ ...real, attribution: undefined }} />);
 
     expect(screen.getByTestId("copernicus-attribution")).toHaveTextContent("Contains modified Copernicus Sentinel data 2025");
+  });
+
+  it("shows the before and after previews when the zone has them", () => {
+    render(
+      <ZoneProvenance
+        provenance={{ ...real, synthetic: true, previews: { before: "/demo/sentinel2/crimea-01/before.png", after: "/demo/sentinel2/crimea-01/after.png" } }}
+      />,
+    );
+
+    expect(screen.getByRole("region", { name: "Before and after" })).toBeInTheDocument();
+    expect(screen.getAllByRole("img")).toHaveLength(2);
   });
 });

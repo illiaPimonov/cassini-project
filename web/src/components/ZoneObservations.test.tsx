@@ -25,7 +25,7 @@ const row = (id: string, soundType: string, simulated = true): ZoneObservation =
   sourceSystem: "cassini-mock",
 });
 
-const region = () => screen.getByRole("region", { name: "Звуковые наблюдения" });
+const region = () => screen.getByRole("region", { name: "Acoustic observations" });
 
 beforeEach(() => {
   listMock.mockReset();
@@ -40,12 +40,12 @@ describe("ZoneObservations", () => {
 
     const items = await within(region()).findAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("Симуляция");
+    expect(items[0]).toHaveTextContent("synthetic");
     expect(items[0]).toHaveTextContent("cassini-mock");
-    expect(items[1]).not.toHaveTextContent("Симуляция");
+    expect(items[1]).not.toHaveTextContent("synthetic");
     expect(listMock).toHaveBeenCalledWith("z1", expect.any(AbortSignal));
 
-    const details = await screen.findByRole("region", { name: "Подробности наблюдения" });
+    const details = await screen.findByRole("region", { name: "Observation details" });
     expect(await within(details).findByTestId("analysis-peakContrast")).toHaveTextContent("170");
     expect(details.querySelector('[data-observation-id="o1"]')).not.toBeNull();
   });
@@ -56,7 +56,7 @@ describe("ZoneObservations", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: /second/ }));
 
-    const details = screen.getByRole("region", { name: "Подробности наблюдения" });
+    const details = screen.getByRole("region", { name: "Observation details" });
     await within(details).findByTestId("analysis-status");
     expect(details.querySelector('[data-observation-id="o2"]')).not.toBeNull();
     expect(screen.getByRole("button", { name: /second/ })).toHaveAttribute("aria-pressed", "true");
@@ -66,16 +66,16 @@ describe("ZoneObservations", () => {
     listMock.mockResolvedValue([]);
     render(<ZoneObservations zoneId="z1" />);
 
-    expect(await screen.findByText("Нет звуковых наблюдений.")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Подробности наблюдения" })).not.toBeInTheDocument();
+    expect(await screen.findByText("No acoustic observations.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Observation details" })).not.toBeInTheDocument();
     expect(detailMock).not.toHaveBeenCalled();
   });
 
   it("shows the request error", async () => {
-    listMock.mockRejectedValue(new ApiError(503, "Тестовая ошибка"));
+    listMock.mockRejectedValue(new ApiError(503, "Test error"));
     render(<ZoneObservations zoneId="z1" />);
 
-    expect(await within(region()).findByRole("alert")).toHaveTextContent("Тестовая ошибка");
+    expect(await within(region()).findByRole("alert")).toHaveTextContent("Test error");
   });
 
   it("ignores a late response for the previous zone", async () => {
@@ -84,13 +84,13 @@ describe("ZoneObservations", () => {
       id === "z1" ? new Promise((resolve) => { resolveOld = resolve; }) : Promise.resolve([]),
     );
     const { rerender } = render(<ZoneObservations zoneId="z1" />);
-    expect(screen.getByRole("status")).toHaveTextContent("Загрузка наблюдений…");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading observations…");
 
     rerender(<ZoneObservations zoneId="z2" />);
-    await screen.findByText("Нет звуковых наблюдений.");
-    await act(async () => resolveOld([row("old", "Запоздалая запись")]));
+    await screen.findByText("No acoustic observations.");
+    await act(async () => resolveOld([row("old", "Late row")]));
 
-    expect(screen.getByText("Нет звуковых наблюдений.")).toBeInTheDocument();
-    expect(screen.queryByText("Запоздалая запись")).not.toBeInTheDocument();
+    expect(screen.getByText("No acoustic observations.")).toBeInTheDocument();
+    expect(screen.queryByText("Late row")).not.toBeInTheDocument();
   });
 });

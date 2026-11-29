@@ -1,7 +1,10 @@
 import type { ZoneProvenanceInfo } from "@/lib/types";
 import { sectionTitle } from "./Field";
+import { ScenePreviews } from "./ScenePreviews";
 
-export const SIMULATION_NOTE = "Симулированное изменение на снимке Copernicus Sentinel-2";
+import { SIMULATION_NOTE } from "@/lib/format";
+
+export { SIMULATION_NOTE };
 
 const day = (iso: string) => iso.slice(0, 10);
 
@@ -47,6 +50,7 @@ export function ZoneProvenance({ provenance: p }: { provenance: ZoneProvenanceIn
           </>
         )}
       </dl>
+      <ScenePreviews provenance={p} withLabels={false} />
       {attribution && (
         <p className="attribution text-xs text-muted-foreground italic" data-testid="copernicus-attribution">
           {attribution}

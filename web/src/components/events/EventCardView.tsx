@@ -68,9 +68,10 @@ export function EventCardView({ card, details }: Props) {
 
         <Separator />
 
-        <section aria-label="Observations of the event" className="space-y-3">
-          <h3 className={sectionTitle}>Observations ({card.observations.length})</h3>
-          {card.observations.length === 0 && <EmptyState>No observations linked yet.</EmptyState>}
+        <section aria-label="Acoustic" className="space-y-3">
+          <h3 className={sectionTitle}>Acoustic ({card.observations.length})</h3>
+          <p className="text-xs text-muted-foreground">Observations of the acoustic sensors dispatched to the zone.</p>
+          {card.observations.length === 0 && <EmptyState>No acoustic observations from the dispatched sensors yet.</EmptyState>}
           {card.observations.map((o) =>
             details[o.id] ? (
               <ObservationDetails key={o.id} observation={details[o.id]} />

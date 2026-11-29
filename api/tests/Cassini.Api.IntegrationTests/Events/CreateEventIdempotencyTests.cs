@@ -9,8 +9,8 @@ namespace Cassini.Api.IntegrationTests.Events;
 [Collection(PostGisCollection.Name)]
 public sealed class CreateEventIdempotencyTests(PostGisFixture pg) : ApiTestBase(pg)
 {
-    private const string Title = "Произошло происшествие X";
-    private const string Note = "Учебный сценарий. Изменение снежного покрова на демонстрационном участке";
+    private const string Title = "Incident 1a2b3c4d";
+    private const string Note = "Training scenario. Snow cover change detected on Copernicus Sentinel-2 imagery; acoustic sensors dispatched to the zone.";
 
     private Task<HttpResponseMessage> PostAsync(Guid id, Guid? zoneId, string title = Title, string note = Note,
         string occurredAt = "2026-03-05T10:06:21.024Z") =>
@@ -80,6 +80,47 @@ public sealed class CreateEventIdempotencyTests(PostGisFixture pg) : ApiTestBase
         Assert.All(responses, r => Assert.True(r.StatusCode is HttpStatusCode.Created or HttpStatusCode.OK, r.StatusCode.ToString()));
         Assert.Equal(1, await CountAsync());
         foreach (var r in responses) r.Dispose();
+    }
+
+    [Fact]
+    public async Task A_second_incident_for_the_same_zone_is_409_and_changes_nothing()
+    {
+        var zone = await InsertZoneAsync(15.5, 50.6, 15.8, 50.8);
+        var first = Guid.NewGuid();
+        (await PostAsync(first, zone)).Dispose();
+
+        using var withId = await PostAsync(Guid.NewGuid(), zone, title: "Incident 99999999");
+        using var withoutId = await Client.PostAsJsonAsync("/events",
+            new { title = "Incident 88888888", occurredAt = "2026-03-05T10:06:21.024Z", zoneId = zone });
+
+        Assert.Equal(HttpStatusCode.Conflict, withId.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, withoutId.StatusCode);
+        Assert.Contains(first.ToString(), await withId.Content.ReadAsStringAsync());
+        Assert.Equal(1, await CountAsync());
+        Assert.Equal(Title, JsonDocument.Parse(await Client.GetStringAsync($"/events/{first}")).RootElement
+            .GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Concurrent_incidents_for_one_zone_store_one()
+    {
+        var zone = await InsertZoneAsync(15.5, 50.6, 15.8, 50.8);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => PostAsync(Guid.NewGuid(), zone)));
+
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+        Assert.All(responses, r => Assert.True(r.StatusCode is HttpStatusCode.Created or HttpStatusCode.Conflict, r.StatusCode.ToString()));
+        Assert.Equal(1, await CountAsync());
+        foreach (var r in responses) r.Dispose();
+    }
+
+    [Fact]
+    public async Task Events_without_a_zone_are_not_limited()
+    {
+        (await PostAsync(Guid.NewGuid(), null)).Dispose();
+        (await PostAsync(Guid.NewGuid(), null)).Dispose();
+
+        Assert.Equal(2, await CountAsync());
     }
 
     [Fact]

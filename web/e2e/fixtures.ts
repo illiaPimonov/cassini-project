@@ -30,11 +30,3 @@ export const test = base.extend<{ tileRequests: string[] }>({
 });
 
 export { expect };
-
-export const DEMO = {
-  snow: "d3e0a001-0000-4000-8000-000000000001",
-  water: "d3e0a001-0000-4000-8000-000000000002",
-  vegetation: "d3e0a001-0000-4000-8000-000000000003",
-} as const;
-
-export const DECISIONS = ["confirmed", "rejected", "inconclusive"] as const;

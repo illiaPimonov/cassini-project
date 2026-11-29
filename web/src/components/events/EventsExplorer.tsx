@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchZones, VersionConflictError } from "@/lib/api";
-import { toBboxParam } from "@/lib/bbox";
-import { KIND_LABELS } from "@/lib/format";
+import { fetchZones, VersionConflictError, WORLD_BBOX } from "@/lib/api";
+import { formatUtc, KIND_LABELS } from "@/lib/format";
+import type { ZoneKind } from "@/lib/types";
+import { observationCount } from "../ZoneEvents";
 import { createLatestRequest } from "@/lib/latestRequest";
 import {
   createEvent,
@@ -22,14 +23,12 @@ import {
 import { CreateEventForm } from "./CreateEventForm";
 import { ObservationDetails } from "./ObservationDetails";
 import { ObservationList } from "./ObservationList";
-import { ChevronDown, Link2, MousePointerClick, Radio } from "lucide-react";
+import { ChevronDown, Link2, MousePointerClick, Siren } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { EmptyState, ErrorAlert, SkeletonLines } from "../Feedback";
 import { Field } from "../Field";
-
-const UKRAINE = { west: 22, south: 44, east: 40.5, north: 52.5 };
 
 const FILTERS: Record<string, { label: string; filter: ObservationFilter }> = {
   all: { label: "All observations", filter: {} },
@@ -62,8 +61,8 @@ export function EventsExplorer() {
     const controller = new AbortController();
     listEvents(controller.signal)
       .then(setEvents)
-      .catch((e) => !controller.signal.aborted && setLoadError(`Could not load events: ${errorText(e)}`));
-    fetchZones({ bbox: toBboxParam(UKRAINE), sort: "newest" }, controller.signal)
+      .catch((e) => !controller.signal.aborted && setLoadError(`Could not load incidents: ${errorText(e)}`));
+    fetchZones({ bbox: WORLD_BBOX, sort: "newest" }, controller.signal)
       .then((c) =>
         setZones(c.features.map((z) => ({ id: z.id, label: `${KIND_LABELS[z.properties.kind]}${z.properties.isDemo ? " (demo)" : ""}` }))),
       )
@@ -110,8 +109,8 @@ export function EventsExplorer() {
     try {
       await linkObservation(target, selected.id);
     } catch (e) {
-      // 409: linked to another event meanwhile; show it and re-read the card.
-      setLinkError(e instanceof VersionConflictError ? `Conflict: ${e.message}` : `Could not link: ${errorText(e)}`);
+      // 409: assigned to another incident meanwhile; show it and re-read the card.
+      setLinkError(e instanceof VersionConflictError ? `Conflict: ${e.message}` : `Could not assign: ${errorText(e)}`);
     }
     setSelected(await getObservation(selected.id));
     await Promise.all([reloadEvents(), loadList(filterKey)]);
@@ -128,20 +127,46 @@ export function EventsExplorer() {
     <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-5 sm:px-6 sm:py-6">
       <header className="space-y-1.5">
         <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-          <Radio aria-hidden="true" className="size-5 text-primary" />
-          Events and observations
+          <Siren aria-hidden="true" className="size-5 text-primary" />
+          Incidents and observations
         </h1>
         <p className="text-sm text-muted-foreground">
-          Test events and the acoustic sensor packets linked to them. All data is synthetic.
+          A change zone found on satellite imagery is an incident; acoustic sensors are dispatched to it and their packets are
+          assigned to the incident. All data is synthetic.
         </p>
       </header>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)]">
         <aside className="space-y-4">
+          <Card size="sm" className="gap-2 px-3">
+            <h2 className="text-sm font-semibold">Incidents</h2>
+            {events.length === 0 ? (
+              <EmptyState icon={<Siren />}>No incidents yet.</EmptyState>
+            ) : (
+              <ul aria-label="Incidents" className="incident-list space-y-1.5">
+                {events.map((e) => (
+                  <li
+                    key={e.id}
+                    data-incident-id={e.id}
+                    className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 rounded-lg bg-card/60 px-3 py-2 text-sm ring-1 ring-border"
+                  >
+                    <Link href={`/incidents/${e.id}`} className="font-mono font-medium text-primary underline-offset-4 hover:underline">
+                      {e.title}
+                    </Link>
+                    <span className="justify-self-end text-xs text-muted-foreground">{observationCount(e.observationCount)}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">{formatUtc(e.occurredAt)}</span>
+                    <span className="justify-self-end text-xs text-muted-foreground">
+                      {e.zoneKind ? (KIND_LABELS[e.zoneKind as ZoneKind] ?? e.zoneKind) : "No zone"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
           <CreateEventForm zones={zones} onCreate={onCreate} />
           {created && (
             <p className="notice rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-200">
-              Event created.{" "}
-              <Link href={`/events/${created.id}`} className="font-medium text-primary underline underline-offset-4">
+              Incident created.{" "}
+              <Link href={`/incidents/${created.id}`} className="font-medium text-primary underline underline-offset-4">
                 Open {created.title}
               </Link>
             </p>
@@ -185,9 +210,9 @@ export function EventsExplorer() {
                 <div className="space-y-1">
                   <h2 className="text-base font-semibold">Observation</h2>
                   <p data-testid="observation-event" className="text-sm">
-                    Event:{" "}
+                    Incident:{" "}
                     {selected.eventId ? (
-                      <Link href={`/events/${selected.eventId}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                      <Link href={`/incidents/${selected.eventId}`} className="font-medium text-primary underline-offset-4 hover:underline">
                         {eventTitles[selected.eventId] ?? selected.eventId}
                       </Link>
                     ) : (
@@ -197,9 +222,9 @@ export function EventsExplorer() {
                 </div>
                 {!selected.eventId && (
                   <div className="link-control flex flex-wrap items-end gap-2">
-                    <Field label="Event" className="min-w-56">
+                    <Field label="Incident" className="min-w-56">
                       <NativeSelect className="w-full" value={target} onChange={(e) => setTarget(e.target.value)}>
-                        <NativeSelectOption value="">Choose an event…</NativeSelectOption>
+                        <NativeSelectOption value="">Choose an incident…</NativeSelectOption>
                         {events.map((e) => (
                           <NativeSelectOption key={e.id} value={e.id}>
                             {e.title}
@@ -209,7 +234,7 @@ export function EventsExplorer() {
                     </Field>
                     <Button type="button" onClick={linkSelected} disabled={!target}>
                       <Link2 aria-hidden="true" />
-                      Link to event
+                      Assign to incident
                     </Button>
                   </div>
                 )}

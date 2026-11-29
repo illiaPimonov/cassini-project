@@ -1,0 +1,118 @@
+{
+  "scenario": "crimea-demo",
+  "case": "crimea-08",
+  "kind": "vegetation",
+  "place": "Tarkhankut steppe",
+  "point": [
+    32.58,
+    45.34
+  ],
+  "source": "earth-search",
+  "synthetic": true,
+  "bbox": [
+    32.560572,
+    45.326543,
+    32.599061,
+    45.353687
+  ],
+  "crs": "EPSG:32636",
+  "resolution": 20,
+  "scenes": [
+    {
+      "role": "before",
+      "id": "S2A_T36TVR_20250420T085541_L2A",
+      "datetime": "2025-04-20T08:57:49.556000Z",
+      "bands": {
+        "blue": {
+          "file": "before/blue.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/VR/2025/4/S2A_T36TVR_20250420T085541_L2A/B02.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "green": {
+          "file": "before/green.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/VR/2025/4/S2A_T36TVR_20250420T085541_L2A/B03.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "red": {
+          "file": "before/red.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/VR/2025/4/S2A_T36TVR_20250420T085541_L2A/B04.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "nir": {
+          "file": "before/nir.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/VR/2025/4/S2A_T36TVR_20250420T085541_L2A/B08.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "swir16": {
+          "file": "before/swir16.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/VR/2025/4/S2A_T36TVR_20250420T085541_L2A/B11.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "scl": {
+          "file": "before/scl.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/VR/2025/4/S2A_T36TVR_20250420T085541_L2A/SCL.tif"
+        }
+      },
+      "cloudCover": 0.009672,
+      "processingBaseline": "05.11",
+      "productUri": "S2A_MSIL2A_20250420T084731_N0511_R107_T36TVR_20250420T162112.SAFE"
+    },
+    {
+      "role": "after",
+      "id": "S2A_T36TVR_20250420T085541_L2A_SIMULATED",
+      "datetime": "2025-04-20T08:57:49.556000Z",
+      "bands": {
+        "blue": {
+          "file": "after/blue.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "green": {
+          "file": "after/green.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "red": {
+          "file": "after/red.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "nir": {
+          "file": "after/nir.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "swir16": {
+          "file": "after/swir16.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "scl": {
+          "file": "after/scl.tif"
+        }
+      },
+      "synthetic": true,
+      "sourceSceneId": "S2A_T36TVR_20250420T085541_L2A"
+    }
+  ],
+  "patch": {
+    "seed": 6008,
+    "centre": [
+      467830.0,
+      5020850.0
+    ],
+    "radiusM": 450.9,
+    "changedPixels": 1544
+  },
+  "previews": {
+    "before": "/demo/sentinel2/crimea-08/before.png",
+    "after": "/demo/sentinel2/crimea-08/after.png"
+  },
+  "method": "earth-search STAC COG window + synthetic patch (simulated change)",
+  "attribution": "Contains modified Copernicus Sentinel data 2025"
+}

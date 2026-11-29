@@ -130,6 +130,19 @@ public sealed class EventsApiTests(PostGisFixture pg) : ApiTestBase(pg)
         Assert.Equal([0, 1], list.Select(e => e.GetProperty("observationCount").GetInt32()));
         Assert.Equal("newer", list[0].GetProperty("title").GetString());
         Assert.Equal(JsonValueKind.Null, list[0].GetProperty("zoneId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, list[0].GetProperty("zoneKind").ValueKind);
+    }
+
+    [Fact]
+    public async Task Event_list_carries_the_kind_of_the_incident_zone()
+    {
+        var zone = await InsertZoneAsync(30, 50, 30.1, 50.1);
+        var incident = await CreateEventAsync(zone, title: "Incident 1a2b3c4d");
+
+        var row = (await GetAsync("/events")).EnumerateArray().Single(e => e.GetProperty("id").GetGuid() == incident);
+
+        Assert.Equal(zone, row.GetProperty("zoneId").GetGuid());
+        Assert.Equal("snow", row.GetProperty("zoneKind").GetString());
     }
 
     [Fact]
@@ -151,8 +164,9 @@ public sealed class EventsApiTests(PostGisFixture pg) : ApiTestBase(pg)
         var first = await IngestAsync();
         var second = await IngestAsync(minutes: 10, simulated: false);
         var other = await IngestAsync(minutes: 20);
-        (await LinkAsync(await CreateEventAsync(zone), first)).Dispose();
-        (await LinkAsync(await CreateEventAsync(zone), second)).Dispose();
+        var incident = await CreateEventAsync(zone); // a zone has one incident
+        (await LinkAsync(incident, first)).Dispose();
+        (await LinkAsync(incident, second)).Dispose();
         (await LinkAsync(await CreateEventAsync(emptyZone), other)).Dispose();
 
         var rows = (await GetAsync($"/zones/{zone}/observations")).EnumerateArray().ToArray();

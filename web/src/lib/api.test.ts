@@ -1,4 +1,4 @@
-import { ApiError, createZone, fetchZones, getZone, submitReview, VersionConflictError } from "./api";
+import { ApiError, createZone, fetchZoneExtent, fetchZones, getZone, submitReview, VersionConflictError } from "./api";
 
 const json = (status: number, body: unknown, contentType = "application/json") =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": contentType } });
@@ -31,6 +31,35 @@ describe("fetchZones", () => {
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/zones?bbox=1%2C2%2C3%2C4&sort=newest");
     expect(result.truncated).toBe(true);
+  });
+});
+
+describe("fetchZoneExtent", () => {
+  it("requests zones of the whole world and returns their common extent", async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        type: "FeatureCollection",
+        truncated: false,
+        features: [
+          { type: "Feature", id: "a", properties: {}, geometry: { type: "Polygon", coordinates: [[[30, 50], [31, 50], [31, 51], [30, 50]]] } },
+          { type: "Feature", id: "k", properties: {}, geometry: { type: "Polygon", coordinates: [[[15.7, 50.7], [15.8, 50.7], [15.8, 50.8], [15.7, 50.7]]] } },
+        ],
+      }),
+    );
+    const controller = new AbortController();
+
+    const extent = await fetchZoneExtent(controller.signal);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/zones?bbox=-180%2C-90%2C180%2C90&sort=newest");
+    expect(init.signal).toBe(controller.signal);
+    expect(extent).toEqual([[50, 15.7], [51, 31]]);
+  });
+
+  it("returns null when there are no zones", async () => {
+    fetchMock.mockResolvedValue(json(200, { type: "FeatureCollection", features: [], truncated: false }));
+
+    expect(await fetchZoneExtent()).toBeNull();
   });
 });
 

@@ -177,6 +177,7 @@ namespace Cassini.Api.Data.Migrations
                         .HasName("pk_field_events");
 
                     b.HasIndex("ZoneId")
+                        .IsUnique()
                         .HasDatabaseName("ix_field_events_zone_id");
 
                     b.ToTable("field_events", "ingest");

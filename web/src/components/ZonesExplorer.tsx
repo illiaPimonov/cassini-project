@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchZones, getZone } from "@/lib/api";
+import { fetchZoneExtent, fetchZones, getZone } from "@/lib/api";
 import { polygonBounds } from "@/lib/geometry";
 import { toBboxParam, type Bounds } from "@/lib/bbox";
 import { formatUtc, KIND_LABELS, STATUS_COLORS } from "@/lib/format";
@@ -62,6 +62,20 @@ export function ZonesExplorer({ focusZoneId }: { focusZoneId?: string } = {}) {
       cancelled = true;
     };
   }, [bounds, filters, refreshKey]);
+
+  // Without a zone in the URL the first view covers all existing zones (they may lie far from the default view).
+  useEffect(() => {
+    if (focusZoneId) return;
+    const controller = new AbortController();
+    fetchZoneExtent(controller.signal)
+      .then((extent) => {
+        if (!controller.signal.aborted && extent) setFocus(extent);
+      })
+      .catch(() => {
+        // Keep the default view; the bbox request of the map reports load errors.
+      });
+    return () => controller.abort();
+  }, [focusZoneId]);
 
   useEffect(() => {
     if (!focusZoneId) return;
@@ -167,6 +181,7 @@ export function ZonesExplorer({ focusZoneId }: { focusZoneId?: string } = {}) {
                   <li key={z.id}>
                     <button
                       type="button"
+                      data-zone-id={z.id}
                       aria-current={z.id === selectedId}
                       className="group flex w-full items-center gap-3 rounded-lg border border-transparent bg-card/50 px-3 py-2.5 text-left text-sm ring-1 ring-border transition-colors outline-none hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=true]:bg-primary/10 aria-[current=true]:ring-primary/50"
                       onClick={() => {

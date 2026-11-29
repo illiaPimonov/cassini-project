@@ -67,7 +67,7 @@ public sealed class CassiniDbContext(DbContextOptions<CassiniDbContext> options)
         {
             e.ToTable("field_events", IngestSchema);
             e.HasOne<Zone>().WithMany().HasForeignKey(f => f.ZoneId).OnDelete(DeleteBehavior.Restrict);
-            e.HasIndex(f => f.ZoneId);
+            e.HasIndex(f => f.ZoneId).IsUnique(); // a zone has at most one incident
         });
 
         b.Entity<RawMessage>(e =>

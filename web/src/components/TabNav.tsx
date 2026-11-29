@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Map as MapIcon, Orbit, Radio } from "lucide-react";
+import { Map as MapIcon, Orbit, Siren } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 
 // /telemetry (humidity test sensor) stays reachable by URL but is hidden from the demo navigation.
 const TABS = [
   { href: "/", label: "Map", icon: MapIcon },
-  { href: "/events", label: "Events", icon: Radio },
+  { href: "/incidents", label: "Incidents", icon: Siren },
 ];
 
 export function TabNav() {

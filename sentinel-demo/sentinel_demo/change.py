@@ -1,12 +1,14 @@
-"""Snow-cover change between two Sentinel-2 L2A scenes on one grid.
+"""Surface change (snow, water or vegetation) between two Sentinel-2 L2A scenes on one grid.
 
 Inputs per scene: B03 (green), B11 (swir16) and the scene classification (SCL), all on the same grid
 (same CRS, transform and size; the demo uses EPSG:32633 at 20 m). Digital numbers are turned into
 reflectance with the scale and offset of the item metadata (raster:bands); DN 0 is no data.
 
 Snow: SCL = 11 (snow/ice) or NDSI = (B03 - B11) / (B03 + B11) > 0.4.
+Water: SCL = 6 (water) or NDWI = (B03 - B08) / (B03 + B08) > 0.2.
+Vegetation: NDVI = (B08 - B04) / (B08 + B04) > 0.4, not water.
 Excluded from the comparison: SCL 0 (no data), 1 (saturated), 3 (cloud shadow), 8, 9 (cloud), 10 (cirrus).
-Change: snow on exactly one of the two dates, the pixel valid on both. The largest 4-connected component
+Change: the surface on exactly one of the two dates, the pixel valid on both. The largest 4-connected component
 above a minimum area becomes the contour: rasterio.features.shapes -> holes below the minimum area filled
 -> simplify -> EPSG:4326 GeoJSON. The pixel count and area are those of the component itself.
 """
@@ -26,6 +28,10 @@ from shapely.geometry.polygon import orient
 
 NDSI_SNOW = 0.4
 SCL_SNOW = 11
+NDWI_WATER = 0.2
+SCL_WATER = 6
+NDVI_VEGETATION = 0.4
+KINDS = ("snow", "water", "vegetation")
 SCL_EXCLUDED = (0, 1, 3, 8, 9, 10)
 MAX_VERTICES = 1000  # the API limit for a zone polygon
 COORD_DECIMALS = 7   # ~1 cm
@@ -50,6 +56,10 @@ class Scene:
     swir_scale: BandScale
     transform: Affine
     crs: CRS
+    red: np.ndarray | None = None   # B04, needed for vegetation
+    nir: np.ndarray | None = None   # B08, needed for water and vegetation
+    red_scale: BandScale = BandScale()
+    nir_scale: BandScale = BandScale()
 
 
 @dataclass(frozen=True)
@@ -92,12 +102,39 @@ def snow_and_valid(s: Scene) -> tuple[np.ndarray, np.ndarray]:
     return snow, valid
 
 
-def change_polygon(before: Scene, after: Scene, min_area_m2: float) -> ChangeResult | None:
-    """Contour of the largest snow change, or None when nothing changed above the minimum area."""
+def _index(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Normalised difference (a - b) / (a + b); NaN where undefined."""
+    total = a + b
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(total > 0, (a - b) / total, np.nan)
+
+
+def surface_and_valid(s: Scene, kind: str = "snow") -> tuple[np.ndarray, np.ndarray]:
+    """Mask of the surface <kind> and validity mask (not excluded by SCL, all bands used have data)."""
+    if kind == "snow":
+        return snow_and_valid(s)
+    if kind not in KINDS:
+        raise ValueError(f"unknown kind {kind!r}; expected one of {KINDS}")
+    if s.nir is None or (kind == "vegetation" and s.red is None):
+        raise ValueError(f"{kind} needs the {'B04 and ' if kind == 'vegetation' else ''}B08 bands")
+    green = _reflectance(s.green, s.green_scale)
+    nir = _reflectance(s.nir, s.nir_scale)
+    valid = ~np.isin(s.scl, SCL_EXCLUDED) & ~np.isnan(green) & ~np.isnan(nir)
+    water = (s.scl == SCL_WATER) | (np.nan_to_num(_index(green, nir), nan=-1.0) > NDWI_WATER)
+    if kind == "water":
+        return water & valid, valid
+    red = _reflectance(s.red, s.red_scale)
+    valid &= ~np.isnan(red)
+    vegetation = (np.nan_to_num(_index(nir, red), nan=-1.0) > NDVI_VEGETATION) & ~water
+    return vegetation & valid, valid
+
+
+def change_polygon(before: Scene, after: Scene, min_area_m2: float, kind: str = "snow") -> ChangeResult | None:
+    """Contour of the largest change of the surface <kind>, or None when nothing changed above the minimum area."""
     check_same_grid(before, after)
-    snow_b, valid_b = snow_and_valid(before)
-    snow_a, valid_a = snow_and_valid(after)
-    change = (snow_b != snow_a) & valid_b & valid_a
+    surface_b, valid_b = surface_and_valid(before, kind)
+    surface_a, valid_a = surface_and_valid(after, kind)
+    change = (surface_b != surface_a) & valid_b & valid_a
     if not change.any():
         return None
 
@@ -134,17 +171,21 @@ def read_scene(entry: dict, root: Path) -> Scene:
     """One scene of manifest.json: bands green, swir16 and scl as GeoTIFFs relative to <root>."""
     bands = entry["bands"]
     grids, data, scales = {}, {}, {}
-    for name in ("green", "swir16", "scl"):
+    for name in ("green", "swir16", "scl", "red", "nir"):
+        if name not in bands:
+            continue
         band = bands[name]
         with rasterio.open(Path(root) / band["file"]) as src:
             data[name] = src.read(1)
             grids[name] = (src.crs, src.transform, (src.height, src.width))
         scales[name] = BandScale(float(band.get("scale", 1.0)), float(band.get("offset", 0.0)))
-    for name in ("swir16", "scl"):
+    for name in [n for n in ("swir16", "scl", "red", "nir") if n in grids]:
         _check(f"{entry.get('id', 'scene')} {name} vs green", grids["green"], grids[name])
 
     crs, transform, _ = grids["green"]
     return Scene(
         green=data["green"], swir=data["swir16"], scl=data["scl"].astype(np.uint8),
         green_scale=scales["green"], swir_scale=scales["swir16"], transform=transform, crs=crs,
+        red=data.get("red"), nir=data.get("nir"),
+        red_scale=scales.get("red", BandScale()), nir_scale=scales.get("nir", BandScale()),
     )

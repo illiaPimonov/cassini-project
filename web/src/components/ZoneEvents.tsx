@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { listEvents, type EventListItem } from "@/lib/eventsApi";
 import { formatUtc } from "@/lib/format";
-import { CalendarX2, Radio } from "lucide-react";
+import { CalendarX2, Siren } from "lucide-react";
 import { EmptyState, ErrorAlert, SkeletonLines } from "./Feedback";
 import { sectionTitle } from "./Field";
 
-type State = { status: "loading" } | { status: "loaded"; events: EventListItem[] } | { status: "error"; message: string };
+type State = { status: "loading" } | { status: "loaded"; incident: EventListItem | null } | { status: "error"; message: string };
 
-/** Events that reference this zone, each opening its event card. */
+export const observationCount = (n: number, what = "observation") => `${n} ${what}${n === 1 ? "" : "s"}`;
+
+/** The incident of this zone (a zone has at most one), opening the incident page. */
 export function ZoneEvents({ zoneId }: { zoneId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
 
@@ -18,7 +20,7 @@ export function ZoneEvents({ zoneId }: { zoneId: string }) {
     const controller = new AbortController();
     listEvents(controller.signal)
       .then((all) => {
-        if (!controller.signal.aborted) setState({ status: "loaded", events: all.filter((e) => e.zoneId === zoneId) });
+        if (!controller.signal.aborted) setState({ status: "loaded", incident: all.find((e) => e.zoneId === zoneId) ?? null });
       })
       .catch((e: unknown) => {
         if (!controller.signal.aborted) setState({ status: "error", message: e instanceof Error ? e.message : "Unexpected error." });
@@ -27,30 +29,32 @@ export function ZoneEvents({ zoneId }: { zoneId: string }) {
   }, [zoneId]);
 
   return (
-    <section aria-label="Events of the zone" className="space-y-2">
-      <h3 className={sectionTitle}>Events</h3>
+    <section aria-label="Incident of the zone" className="space-y-2">
+      <h3 className={sectionTitle}>Incident</h3>
       {state.status === "loading" && (
         <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">Loading events…</p>
-          <SkeletonLines lines={2} />
+          <p className="text-xs text-muted-foreground">Loading the incident…</p>
+          <SkeletonLines lines={1} />
         </div>
       )}
-      {state.status === "error" && <ErrorAlert>Could not load events. {state.message}</ErrorAlert>}
+      {state.status === "error" && <ErrorAlert>Could not load the incident. {state.message}</ErrorAlert>}
       {state.status === "loaded" &&
-        (state.events.length === 0 ? (
-          <EmptyState icon={<CalendarX2 />}>No events for this zone.</EmptyState>
+        (state.incident === null ? (
+          <EmptyState icon={<CalendarX2 />}>No incident for this zone.</EmptyState>
         ) : (
-          <ul className="zone-events space-y-1.5">
-            {state.events.map((e) => (
-              <li key={e.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md bg-muted/30 px-2.5 py-2 text-sm">
-                <Radio aria-hidden="true" className="size-3.5 text-primary" />
-                <Link href={`/events/${e.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
-                  {e.title}
-                </Link>
-                <span className="text-xs text-muted-foreground tabular-nums"> · {formatUtc(e.occurredAt)}</span>
-              </li>
-            ))}
-          </ul>
+          <p className="zone-incident flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md bg-muted/30 px-2.5 py-2 text-sm">
+            <Siren aria-hidden="true" className="size-3.5 text-primary" />
+            <Link
+              href={`/incidents/${state.incident.id}`}
+              className="font-mono font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {state.incident.title}
+            </Link>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {" "}
+              · {formatUtc(state.incident.occurredAt)} · {observationCount(state.incident.observationCount, "acoustic observation")}
+            </span>
+          </p>
         ))}
     </section>
   );
