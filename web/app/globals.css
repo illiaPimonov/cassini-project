@@ -117,3 +117,8 @@ button[aria-pressed="true"] { background: #ede9fe; border-color: #7c3aed; }
 .mono { font-family: ui-monospace, monospace; font-size: 0.8rem; }
 .event-page { padding: 12px 16px; max-width: 900px; }
 .notice { font-size: 0.9rem; }
+
+/* Image provenance in the zone card: long Sentinel-2 scene ids wrap instead of overflowing. */
+.scene-list { margin: 0; padding-left: 1rem; }
+.scene-list code { overflow-wrap: anywhere; word-break: break-all; }
+.zone-provenance .attribution { font-size: 0.85em; }

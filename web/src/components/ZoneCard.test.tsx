@@ -3,6 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { ZoneCard } from "./ZoneCard";
 import { ApiError, VersionConflictError, getZone, getZoneObservations, submitReview } from "@/lib/api";
 import { detail } from "@/test/fixtures";
+import { listEvents } from "@/lib/eventsApi";
+
+vi.mock("@/lib/eventsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/eventsApi")>()),
+  listEvents: vi.fn(),
+}));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -17,6 +23,7 @@ const submitMock = vi.mocked(submitReview);
 beforeEach(() => {
   getZoneMock.mockReset();
   vi.mocked(getZoneObservations).mockResolvedValue([]);
+  vi.mocked(listEvents).mockResolvedValue([]);
   submitMock.mockReset();
 });
 
@@ -125,4 +132,30 @@ it("keeps the current zone when a previous request resolves late", async () => {
 
   expect(screen.getByText("Current zone")).toBeInTheDocument();
   expect(screen.queryByText("Previous zone")).not.toBeInTheDocument();
+});
+
+it("shows the image provenance and links the zone's events", async () => {
+  getZoneMock.mockResolvedValue(detail("z1", {
+    provenance: {
+      source: "earth-search", sceneIds: ["S2A_BEFORE", "S2B_AFTER"], dates: ["2025-03-22T10:06:47Z", "2025-04-27T10:16:33Z"],
+      synthetic: false, attribution: "Contains modified Copernicus Sentinel data 2025",
+    },
+  }));
+  vi.mocked(listEvents).mockResolvedValue([{
+    id: "e1", href: "/events/e1", title: "Произошло происшествие X", occurredAt: "2025-04-27T10:16:33Z", zoneId: "z1",
+    createdAt: "2026-11-29T00:00:00Z", observationCount: 1,
+  }]);
+  render(<ZoneCard zoneId="z1" onChanged={vi.fn()} onClose={vi.fn()} />);
+
+  expect(await screen.findByTestId("copernicus-attribution")).toHaveTextContent("Contains modified Copernicus Sentinel data 2025");
+  expect(screen.getByRole("region", { name: "Image provenance" })).toHaveTextContent("S2B_AFTER");
+  expect(await screen.findByRole("link", { name: "Произошло происшествие X" })).toHaveAttribute("href", "/events/e1");
+});
+
+it("has no provenance section for a hand-drawn zone", async () => {
+  getZoneMock.mockResolvedValue(detail("z1"));
+  render(<ZoneCard zoneId="z1" onChanged={vi.fn()} onClose={vi.fn()} />);
+
+  await screen.findByTestId("zone-status");
+  expect(screen.queryByRole("region", { name: "Image provenance" })).not.toBeInTheDocument();
 });

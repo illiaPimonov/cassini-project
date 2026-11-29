@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { KIND_LABELS, formatUtc } from "@/lib/format";
 import type { EventCard, ObservationDetail } from "@/lib/eventsApi";
 import type { ZoneKind } from "@/lib/types";
@@ -32,6 +33,8 @@ export function EventCardView({ card, details }: Props) {
             {card.zone.isDemo && <span className="badge">demo</span>}
             <br />
             <span className="muted">{card.zone.hypothesis}</span>
+            <br />
+            <Link href={`/?zone=${card.zone.id}`}>Show zone on map</Link>
           </p>
         ) : (
           <p className="muted">No zone</p>

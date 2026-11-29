@@ -144,6 +144,7 @@ describe("EventCardView", () => {
     const zone = screen.getByRole("region", { name: "Zone" });
     expect(zone).toHaveTextContent("Water surface change");
     expect(zone).toHaveTextContent("demo");
+    expect(within(zone).getByRole("link", { name: "Show zone on map" })).toHaveAttribute("href", "/?zone=z1");
     expect(screen.getAllByRole("region", { name: "Acoustic features" })).toHaveLength(1);
   });
 

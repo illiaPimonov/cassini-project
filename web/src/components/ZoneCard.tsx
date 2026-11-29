@@ -5,7 +5,9 @@ import { getZone, submitReview, VersionConflictError } from "@/lib/api";
 import { formatUtc, KIND_LABELS } from "@/lib/format";
 import { DECISIONS, type Decision, type ZoneDetail } from "@/lib/types";
 
+import { ZoneEvents } from "./ZoneEvents";
 import { ZoneObservations } from "./ZoneObservations";
+import { ZoneProvenance } from "./ZoneProvenance";
 
 type Notice = { kind: "error" | "success"; text: string } | null;
 
@@ -107,6 +109,10 @@ export function ZoneCard({ zoneId, onChanged, onClose }: Props) {
             <dt>Version</dt>
             <dd data-testid="zone-version">{zone.properties.version}</dd>
           </dl>
+
+          {zone.properties.provenance && <ZoneProvenance provenance={zone.properties.provenance} />}
+
+          <ZoneEvents key={`events-${zone.id}`} zoneId={zone.id} />
 
           <ZoneObservations key={zone.id} zoneId={zone.id} />
 
