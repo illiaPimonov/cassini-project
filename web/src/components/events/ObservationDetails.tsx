@@ -1,5 +1,12 @@
 import { formatUtc } from "@/lib/format";
-import { provenanceLabel, type AcousticFeatures, type Impulse, type ObservationDetail } from "@/lib/eventsApi";
+import {
+  provenanceLabel,
+  type AcousticFeatures,
+  type AnalysisFeatures,
+  type Impulse,
+  type ObservationAnalysis,
+  type ObservationDetail,
+} from "@/lib/eventsApi";
 
 const NA = "—";
 const show = (v: number | boolean | string | null | undefined, unit = "") =>
@@ -25,6 +32,58 @@ const FEATURES: { key: keyof AcousticFeatures; label: string; unit?: string }[] 
   { key: "periodicMeanDurationMs", label: "Mean duration", unit: " ms" },
   { key: "periodicDominantFreqHz", label: "Dominant frequency", unit: " Hz" },
 ];
+
+/** External analysis features: levels are uncalibrated codes, units only for times (ms) and frequencies (Hz). */
+const ANALYSIS_FEATURES: { key: keyof AnalysisFeatures; label: string; unit?: string }[] = [
+  { key: "peakContrast", label: "Peak contrast (level codes)" },
+  { key: "peakPositionRatio", label: "Peak position (share of interval)" },
+  { key: "widthAsymmetryMs", label: "Width asymmetry", unit: " ms" },
+  { key: "impulseCount", label: "Impulse count" },
+  { key: "maxImpulseLevel", label: "Max impulse level (code)" },
+  { key: "meanImpulseLevel", label: "Mean impulse level (code)" },
+  { key: "impulseTimeSpanMs", label: "Impulse time span", unit: " ms" },
+  { key: "meanDominantFreqHz", label: "Mean dominant frequency", unit: " Hz" },
+];
+
+const round = (v: number | null) => (v === null ? null : Number(v.toFixed(3)));
+
+function AnalysisSection({ analysis: a, decoderVersion }: { analysis: ObservationAnalysis | null; decoderVersion: string }) {
+  return (
+    <section aria-label="Analysis">
+      <h3>Analysis</h3>
+      {a === null ? (
+        <p className="muted">No analysis</p>
+      ) : (
+        <>
+          <dl>
+            <dt>Analyzer version</dt>
+            <dd data-testid="analysis-version">{a.analyzerVersion}</dd>
+            <dt>Status</dt>
+            <dd data-testid="analysis-status">
+              {a.status}
+              {a.status === "failed" && a.errorCode ? `: ${a.errorCode}` : ""}
+            </dd>
+          </dl>
+          {a.status === "stale" && (
+            <p className="muted">
+              Computed from an older decoding ({a.decoderVersion}); the current decoding is {decoderVersion}.
+            </p>
+          )}
+          {a.features && (
+            <dl>
+              {ANALYSIS_FEATURES.map((f) => (
+                <div key={f.key} className="dl-row">
+                  <dt>{f.label}</dt>
+                  <dd data-testid={`analysis-${f.key}`}>{show(round(a.features![f.key]), f.unit)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 /** Single impulses carry a duration; dual ones only an upper bound, where null means more than 1024 ms. */
 function duration(i: Impulse) {
@@ -101,6 +160,8 @@ export function ObservationDetails({ observation: o }: { observation: Observatio
           <p className="muted">No acoustic features in this payload.</p>
         )}
       </section>
+
+      <AnalysisSection analysis={o.analysis ?? null} decoderVersion={o.decoderVersion} />
 
       {o.impulses.length > 0 && (
         <table aria-label="Impulses" className="impulses">

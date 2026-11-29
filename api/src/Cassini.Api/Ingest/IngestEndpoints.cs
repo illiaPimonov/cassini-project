@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Cassini.Api.Ingest;
 
-/// <param name="Outcome">created | duplicate | reprocessed.</param>
+/// <param name="Outcome">created | duplicate | analysis_updated | reprocessed.</param>
 public sealed record IngestResult(Guid RawMessageId, Guid? ObservationId, string DecodeStatus, string Outcome);
 
 public static class IngestEndpoints
@@ -21,6 +21,8 @@ public static class IngestEndpoints
     private sealed record StoredRow(
         Guid Id, string PayloadFormat, string? DecoderVersion, string DecodeStatus, bool SamePayload,
         Guid? ObservationId, Guid? FieldEventId);
+
+    private sealed record StoredAnalysisRow(int AnalyzerVersion, string Status);
 
     private static async Task<IResult> PostMessageAsync(HttpRequest request, CassiniDbContext db, CancellationToken ct)
     {
@@ -58,6 +60,8 @@ public static class IngestEndpoints
         if (inserted == 1)
         {
             var observationId = valid.Decoded is { } decoded ? await InsertObservationAsync(db, rawId, decoded, ct) : (Guid?)null;
+            if (observationId is { } created && m.AcousticAnalysis is { } analysis)
+                await WriteAnalysisAsync(db, created, analysis, valid.DecoderVersion!, ct);
             await tx.CommitAsync(ct);
             return Results.Json(new IngestResult(rawId, observationId, valid.DecodeStatus, "created"),
                 statusCode: StatusCodes.Status201Created);
@@ -81,9 +85,27 @@ public static class IngestEndpoints
                 stored.ObservationId is not null, stored.FieldEventId is not null),
             m.PayloadFormat, valid.DecoderVersion, valid.Decoded is not null);
 
+        // Read after the raw row lock, in its own statement: under READ COMMITTED a row joined into the locking
+        // query would come from the snapshot taken before the lock was granted.
+        var storedAnalysis = stored.ObservationId is { } analysed
+            ? (await db.Database.SqlQuery<StoredAnalysisRow>($"""
+                    SELECT analyzer_version, status FROM ingest.observation_analysis WHERE observation_id = {analysed}
+                    """).ToListAsync(ct))
+                .Select(a => new StoredAnalysis(a.AnalyzerVersion, a.Status)).SingleOrDefault()
+            : null;
+        var incomingAnalysis = m.AcousticAnalysis;
+
         switch (outcome)
         {
             case RedeliveryOutcome.Identical:
+                // Same decoding: only a newer analysis result is written (the raw row lock serializes this).
+                if (stored.ObservationId is { } current && incomingAnalysis is not null &&
+                    IngestRules.DecideAnalysis(storedAnalysis, incomingAnalysis.AnalyzerVersion, newDecoding: false) == AnalysisChange.Write)
+                {
+                    await WriteAnalysisAsync(db, current, incomingAnalysis, valid.DecoderVersion!, ct);
+                    await tx.CommitAsync(ct);
+                    return Results.Ok(new IngestResult(stored.Id, current, stored.DecodeStatus, "analysis_updated"));
+                }
                 await tx.RollbackAsync(ct);
                 return Results.Ok(new IngestResult(stored.Id, stored.ObservationId, stored.DecodeStatus, "duplicate"));
 
@@ -113,11 +135,41 @@ public static class IngestEndpoints
         }
         else if (stored.ObservationId is { } unlinked)
         {
-            await db.Observations.Where(o => o.Id == unlinked).ExecuteDeleteAsync(ct); // cascades to acoustic and impulses
+            await db.Observations.Where(o => o.Id == unlinked).ExecuteDeleteAsync(ct); // cascades to acoustic, impulses, analysis
+        }
+
+        if (reprocessedId is { } kept)
+        {
+            switch (IngestRules.DecideAnalysis(storedAnalysis, incomingAnalysis?.AnalyzerVersion, newDecoding: true))
+            {
+                case AnalysisChange.Write:
+                    await WriteAnalysisAsync(db, kept, incomingAnalysis!, valid.DecoderVersion!, ct);
+                    break;
+                case AnalysisChange.MarkStale:
+                    await db.ObservationAnalyses.Where(a => a.ObservationId == kept)
+                        .ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AnalysisStatus.Stale), ct);
+                    break;
+            }
         }
 
         await tx.CommitAsync(ct);
         return Results.Ok(new IngestResult(stored.Id, reprocessedId, valid.DecodeStatus, "reprocessed"));
+    }
+
+    /// <summary>Inserts or replaces the single current analysis row of an observation.</summary>
+    private static async Task WriteAnalysisAsync(
+        CassiniDbContext db, Guid observationId, AcousticAnalysis a, string decoderVersion, CancellationToken ct)
+    {
+        var features = a.Features is null ? null : JsonSerializer.Serialize(a.Features, IngestJson.Options);
+        var now = IsoTime.TruncateToMicroseconds(DateTimeOffset.UtcNow);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO ingest.observation_analysis (observation_id, analyzer_version, status, error_code, features,
+                                                     decoder_version, updated_at)
+            VALUES ({observationId}, {a.AnalyzerVersion}, {a.Status}, {a.ErrorCode}, {features}::jsonb, {decoderVersion}, {now})
+            ON CONFLICT (observation_id) DO UPDATE
+            SET analyzer_version = excluded.analyzer_version, status = excluded.status, error_code = excluded.error_code,
+                features = excluded.features, decoder_version = excluded.decoder_version, updated_at = excluded.updated_at
+            """, ct);
     }
 
     private static async Task<Guid> InsertObservationAsync(CassiniDbContext db, Guid rawId, ValidDecoded d, CancellationToken ct)

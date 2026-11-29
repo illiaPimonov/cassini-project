@@ -18,7 +18,8 @@ public sealed record IngestMessage(
     string PayloadFormat,
     JsonElement RawPayload,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DecodedPayload? Decoded = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DecodeFailure? DecodeError = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DecodeFailure? DecodeError = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AcousticAnalysis? AcousticAnalysis = null);
 
 public sealed record DecodeFailure(string DecoderVersion, string Message);
 
@@ -97,6 +98,38 @@ public sealed record ImpulseFeatures(
     int? LowShare,
     int? MidShare,
     int? HighShare);
+
+public static class AnalysisStatus
+{
+    public const string Ok = "ok";
+    public const string Failed = "failed";
+    /// <summary>Set by the API only: the stored result belongs to an older decoding.</summary>
+    public const string Stale = "stale";
+}
+
+/// <summary>
+/// Result of the external acoustic analyzer, computed by the collector from <see cref="DecodedPayload"/>.
+/// Ingest accepts status ok (with features) or failed (with errorCode, features null). AnalyzerVersion is an ordered integer.
+/// </summary>
+public sealed record AcousticAnalysis(
+    int AnalyzerVersion,
+    string Status,
+    AnalysisFeatures? Features,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorCode = null);
+
+/// <summary>
+/// Generic features of one acoustic observation. Levels are uncalibrated codes 0..255 (no unit);
+/// only times (ms) and frequencies (Hz) carry units. null = unknown, never replaced with 0.
+/// </summary>
+public sealed record AnalysisFeatures(
+    double PeakContrast,
+    double PeakPositionRatio,
+    double? WidthAsymmetryMs,
+    int? ImpulseCount,
+    double? MaxImpulseLevel,
+    double? MeanImpulseLevel,
+    double? ImpulseTimeSpanMs,
+    double? MeanDominantFreqHz);
 
 public static class IngestJson
 {

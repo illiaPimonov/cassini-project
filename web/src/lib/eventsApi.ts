@@ -83,6 +83,28 @@ export interface RawMessage {
   rawPayload: unknown;
 }
 
+/** Features of the external analyzer; levels are uncalibrated codes, only ms and Hz carry units; null = unknown. */
+export interface AnalysisFeatures {
+  peakContrast: number;
+  peakPositionRatio: number;
+  widthAsymmetryMs: number | null;
+  impulseCount: number | null;
+  maxImpulseLevel: number | null;
+  meanImpulseLevel: number | null;
+  impulseTimeSpanMs: number | null;
+  meanDominantFreqHz: number | null;
+}
+
+/** Current analysis result: ok has features, failed an errorCode; stale was computed from an older decoding. */
+export interface ObservationAnalysis {
+  analyzerVersion: number;
+  status: "ok" | "failed" | "stale";
+  errorCode: string | null;
+  features: AnalysisFeatures | null;
+  decoderVersion: string;
+  updatedAt: string;
+}
+
 export interface ObservationDetail {
   id: string;
   eventId: string | null;
@@ -98,6 +120,8 @@ export interface ObservationDetail {
   acoustic: AcousticFeatures | null;
   impulses: Impulse[];
   rawMessage: RawMessage;
+  /** null for observations stored without an analysis. */
+  analysis: ObservationAnalysis | null;
 }
 
 export interface ZoneSummary {

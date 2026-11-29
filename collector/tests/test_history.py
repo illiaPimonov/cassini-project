@@ -4,6 +4,7 @@ The source schema is created and filled by the unchanged upstream db.DB and Coll
 test_<random>; PostgreSQL comes from the PG* variables (skipped if unreachable), like the upstream DB tests.
 """
 import os
+import time
 import uuid
 
 import pytest
@@ -95,6 +96,32 @@ def test_repeated_import_duplicates_nothing_and_leaves_the_source_unchanged(sour
     assert fingerprint(source_schema) == before
 
 
+def test_history_import_goes_through_the_same_analysis(source_schema, fake_api, tmp_path, external_features):
+    run_import(source_schema, fake_api.url, tmp_path)
+
+    sent = list(fake_api.stored.values())
+    analysed = [m for m in sent if "acousticAnalysis" in m]
+    assert analysed and all(m["acousticAnalysis"]["status"] == "ok" for m in analysed)
+    assert all("decoded" in m and m["decoded"]["sensorType"] == 0 for m in analysed)
+    assert not any("acousticAnalysis" in m for m in sent if "decoded" not in m)  # demo_sketch, decode errors
+
+
+def test_reimport_after_an_analyzer_update_reports_updated_results_not_duplicates(
+        source_schema, fake_api, tmp_path, external_features, monkeypatch):
+    from cassini_collector import analysis
+    run_import(source_schema, fake_api.url, tmp_path)
+    monkeypatch.setattr(analysis, "ANALYZER_VERSION", analysis.ANALYZER_VERSION + 1)
+
+    again = run_import(source_schema, fake_api.url, tmp_path)
+
+    assert len(fake_api.stored) == 6
+    analysed = sum(1 for m in fake_api.stored.values() if "acousticAnalysis" in m)
+    assert analysed > 0
+    assert sum(c.updated for c in again.rows.values()) == analysed
+    assert sum(c.created for c in again.rows.values()) == 0
+    assert again.complete and "updated" in again.table()
+
+
 def test_source_connection_is_read_only(source_schema):
     with history.connect_source() as c:
         with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
@@ -133,3 +160,23 @@ def test_history_import_against_the_real_api(source_schema, tmp_path):
 
     assert first.complete and second.complete
     assert sum(c.duplicate for c in second.rows.values()) == 6
+
+
+@pytest.mark.skipif(not os.getenv("CASSINI_API_URL_E2E"), reason="set CASSINI_API_URL_E2E to run against a real Cassini.Api")
+def test_history_reimport_after_an_analyzer_update_against_the_real_api(source_schema, tmp_path, external_features,
+                                                                         monkeypatch):
+    from cassini_collector import analysis
+    url = os.environ["CASSINI_API_URL_E2E"]
+    first = run_import(source_schema, url, tmp_path)
+    # The real API keeps results of earlier runs under the same keys: bump above any version stored before.
+    monkeypatch.setattr(analysis, "ANALYZER_VERSION", int(time.time()))
+    updated = run_import(source_schema, url, tmp_path)
+    repeated = run_import(source_schema, url, tmp_path)
+
+    assert first.complete and updated.complete and repeated.complete
+    assert sum(c.created for c in updated.rows.values()) == 0
+    assert sum(c.updated for c in updated.rows.values()) > 0
+    assert sum(c.updated for c in repeated.rows.values()) == 0
+    assert sum(c.duplicate for c in repeated.rows.values()) == 6
+    print("\n--- run 1\n" + first.table() + "\n--- run 2 (analyzer version bumped)\n" + updated.table()
+          + "\n--- run 3 (repeated)\n" + repeated.table())

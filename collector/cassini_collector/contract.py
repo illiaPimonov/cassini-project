@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
+from . import analysis
 from .upstream import decoder, iso, parse_ts, split_message
 
 SCHEMA_VERSION = 1
@@ -124,12 +125,22 @@ def build_message(*, source_system: str, device_id: str, asset: str, msg: dict, 
         out["decoded"] = decode(payload, meta, platform_at, interval_s)
     except decoder.DecodeError as e:
         out["decodeError"] = {"decoderVersion": DECODER_VERSION, "message": str(e)}
+        return out
+    # External analysis of a successfully decoded acoustic payload; never raises, absent for other sensor types.
+    result = analysis.analyze(out["decoded"])
+    if result is not None:
+        out["acousticAnalysis"] = result
     return out
 
 
 def redelivery_key(message: dict) -> tuple:
     return (message["sourceSystem"], message["simulated"], message["deviceExternalId"], message["asset"],
             message["platformAt"])
+
+
+def body_text(message: dict) -> str:
+    """Stored and compared queue body; NaN or Infinity is not JSON and is rejected."""
+    return json.dumps(message, sort_keys=True, allow_nan=False)
 
 
 def key_text(message: dict) -> str:

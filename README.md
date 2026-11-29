@@ -28,7 +28,7 @@ Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF C
 
 ### Collector service
 
-- **Build.** `collector` is built with the cassini-client checkout as its build context (`CASSINI_CLIENT_DIR`, default `../cassini-client`). The `collector/` package of this repository is added through `additional_contexts`, and the upstream files are copied unchanged.
+- **Build.** `collector` is built with the cassini-client checkout as its build context (`CASSINI_CLIENT_DIR`, default `../cassini-client`). The `collector/` package of this repository is added through `additional_contexts`, and the upstream files are copied unchanged. The external acoustic analyzer (`SENSOR_ANALYSIS_DIR`, default `../sensor-analysis`) is a second additional context: only its features module is copied, and the build fails if it is missing or its hash differs from the pinned one.
 - **Mock mode (default).** It runs `mock --count 20 --seed 1 --start 2026-11-28T00:00:00Z --max-wait 600`. The 20 synthetic packets have deterministic keys. Delivery is retried while the API is unavailable, and the service exits when the queue is empty. No AllThingsTalk token is needed.
 - **Live mode.** Set `COLLECTOR_ARGS=run`, `COLLECTOR_RESTART=unless-stopped`, `ATT_DEVICE_ID` and `ATT_TOKEN` in `.env`. Only the `collector` service receives `ATT_TOKEN`.
 - **Queue.** The durable queue lives in the `collector-data` volume, so messages that were not delivered survive a restart.
@@ -52,9 +52,10 @@ cd generator && npm test     # node:test, no dependencies
 - the generator run twice (288 readings, no duplicates);
 - a decision surviving `docker compose down && docker compose up`;
 - the collector: 20 synthetic observations, a repeated import with no duplicates, `/api/ingest` closed, `ATT_TOKEN` only in `collector`, an event link surviving `down && up`;
-- the full Playwright suite against `http://localhost:3000`.
+- the external acoustic analysis: the collector image has the pinned analyzer, `mock_v2` is replayed through the Compose collector, `GET /observations/{id}` returns exactly the fixture's analysis, the observation is linked to an event, and after `down && up` the event still holds it with the same analysis; a repeated replay changes nothing;
+- the full Playwright suite against `http://localhost:3000`, with `E2E_COLLECTOR="docker compose run --rm -T --no-deps collector"` so the analysis scenario imports through the Compose collector.
 
-Real output of the last run (2026-11-28, macOS arm64, Docker Desktop):
+Real output of the last run (2026-11-29, macOS arm64, Docker Desktop):
 
 ```
 PASS stack is up; migrate exited 0; api and web are healthy
@@ -62,12 +63,13 @@ PASS only web is published, on localhost:3000 (127.0.0.1 and ::1)
 PASS map page renders and the API returns 3 demo zones in Ukraine
 Session closed at 2026-03-02T00:00:00Z. Total: 288 readings, 0 accepted, 288 duplicates.
 PASS 288 readings, 5-minute steps, sequences 1..288; the re-run added nothing
-PASS decision 'confirmed' (version 6) survived down && up
+PASS decision 'confirmed' (version 10) survived down && up
 PASS docker compose up delivered 20 synthetic observations through the collector
 PASS repeated import: queue empty, nothing rejected, still 20 observations
 PASS /ingest is not reachable from outside (proxy 404, api unpublished); ATT_TOKEN only reaches collector
 PASS event link survived down && up; collector re-run after restart added nothing
-  10 passed (6.5s)
+PASS mock_v2 via collector: analysis v1 ok on observation and event card, kept after down && up and a repeat
+  11 passed (9.7s)
 PASS full e2e passed against docker compose
 ```
 
@@ -76,6 +78,21 @@ The generator line shows duplicates because the volume already held that day fro
 2. After `api` became healthy, a new `collector flush` process using the same queue volume printed `{"pending": 0, "review": 0}`.
 3. A repeated import also printed `{"pending": 0, "review": 0}`.
 4. The API then held exactly 3 observations from 3 distinct raw messages for that device.
+
+### Stage 3 test results (2026-11-29)
+
+| Suite | Command | Result |
+|---|---|---|
+| .NET unit | `dotnet test api/tests/Cassini.Api.UnitTests` | 216 passed |
+| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 198 passed |
+| Web unit (Vitest) | `cd web && npm test` | 17 files, 104 tests passed |
+| Web build | `cd web && npm run build` | ok |
+| Playwright, local backend | `cd web && npx playwright test` | 11 passed (1 analysis, 3 events, 7 stage 1) |
+| Playwright, against Compose | `scripts/verify-compose.sh` step 6 | 11 passed |
+| Collector (Python 3.12, throw-away PostgreSQL 16, real Cassini.Api) | `CASSINI_API_URL_E2E=... .venv/bin/python -m pytest -q tests` | 106 passed |
+| Collector without the analyzer checkout | `SENSOR_ANALYSIS_DIR=/nonexistent ... pytest -q tests` | analyzer tests skipped with a message, the rest passed |
+| Collector image from scratch | `docker compose build --no-cache collector` | ok; a changed or missing analyzer fails the build |
+| Compose | `scripts/verify-compose.sh` | all PASS (above) |
 
 ### Stage 2 test results (2026-11-28)
 
@@ -158,7 +175,7 @@ Rules:
 
 | Fixture | What it shows |
 |---|---|
-| `mock_v2.json` | Synthetic (`simulated: true`) protocol v2 acoustic payload with a dual impulse block, Kinéis metadata and `null` for values the decoder cannot determine. |
+| `mock_v2.json` | Synthetic (`simulated: true`) protocol v2 acoustic payload with a dual impulse block, Kinéis metadata, `null` for values the decoder cannot determine and the optional `acousticAnalysis` result. |
 | `demo_sketch.json` | Packet in `demo_sketch` format: raw payload only, no `decoded` part. |
 | `decode_error.json` | Correctly delivered v2 message the decoder rejected: original `rawPayload` plus `decodeError`. |
 
@@ -166,6 +183,30 @@ Rules:
 - `rawPayload` is the asset value exactly as the platform delivered it (the content of `value` on MQTT or `data` on HTTP history), so both transports produce the same message.
 - With `payloadFormat: v2` exactly one of `decoded` / `decodeError` is present. `demo_sketch` has neither.
 - The measurement interval (`decoded.interval`) is separate from the platform time (`platformAt`). Levels and spectral shares are raw codes. Field suffixes `Ms` and `Hz` give units where the decoder defines them.
+
+#### Optional `acousticAnalysis`
+
+An acoustic v2 message (`decoded.sensorType` 0) may carry the result of the external analyzer, computed by the collector from `decoded`. Messages without it are still accepted; `demo_sketch`, decode errors and other sensor types never carry it.
+
+```json
+"acousticAnalysis": { "analyzerVersion": 1, "status": "ok", "features": { "peakContrast": 170, ... } }
+"acousticAnalysis": { "analyzerVersion": 1, "status": "failed", "errorCode": "invalid_input", "features": null }
+```
+
+- `analyzerVersion` is an integer >= 1; a higher number is newer. `status` is `ok` (with `features`) or `failed` (short `errorCode` matching `^[a-z][a-z0-9_]{0,63}$`, `features: null`). A failed analysis never changes the decode status. `stale` is a stored status set by the API only and is rejected on ingest.
+- `features` holds exactly these values; `null` means unknown and is never replaced with 0. Levels are uncalibrated codes 0..255 without a unit; only times (`Ms`) and frequencies (`Hz`) carry units.
+
+| Feature | Meaning |
+|---|---|
+| `peakContrast` | `peakLevel - max(startLevel, endLevel)`, level codes |
+| `peakPositionRatio` | `peakOffsetMs` / interval length, 0..1 |
+| `widthAsymmetryMs` | `abs(widthLeftMs - widthRightMs)`; `null` if either width is undefined |
+| `impulseCount` | number of listed impulses; `null` for a periodic block, whose impulses are not listed in `decoded.impulses` |
+| `maxImpulseLevel`, `meanImpulseLevel` | impulse peak level codes; `null` without impulses |
+| `impulseTimeSpanMs` | first to last impulse peak; `null` with fewer than two impulses |
+| `meanDominantFreqHz` | mean of the determined impulse frequencies; `null` if none is determined |
+
+`collector/tests/test_analysis_contract.py` pins which `decoded` fields the analyzer reads and their nullability, and, when the external checkout is present (`SENSOR_ANALYSIS_DIR`, default `../sensor-analysis`), checks the fixture features against the analyzer itself. Otherwise that one test is skipped with a message.
 
 The collector (`collector/`, see below) builds these messages and its tests check them against the canonical schema and fixtures here. The .NET DTO is `Cassini.Api.Ingest.IngestMessage`; `IngestContractTests` round-trips every fixture through it and rejects unknown fields.
 
@@ -177,7 +218,8 @@ The collector (`collector/`, see below) builds these messages and its tests chec
 |---|---|
 | New key | `201 { rawMessageId, observationId, decodeStatus, outcome: "created" }`. `observationId` is `null` when there is no decoded part. |
 | Same key, same `rawPayload`, same `payloadFormat` and decoder version | `200` with the same IDs, `outcome: "duplicate"`. Nothing is written. |
-| Same key, same `rawPayload`, another decoder version or `payloadFormat` (reprocessing) | `200`, `outcome: "reprocessed"`. The raw message and observation IDs and the event link stay; features and impulses are replaced. An unlinked observation is removed if the new result has no decoded part. |
+| As above, with an `acousticAnalysis` of a newer `analyzerVersion` (or the first one for this observation) | `200` with the same IDs, `outcome: "analysis_updated"`. Only the analysis result is replaced; the observation ID and its event link stay. A message without `acousticAnalysis` or with an older version changes nothing (`duplicate`). |
+| Same key, same `rawPayload`, another decoder version or `payloadFormat` (reprocessing) | `200`, `outcome: "reprocessed"`. The raw message and observation IDs and the event link stay; features and impulses are replaced. The analysis is replaced by the incoming one; without one the stored result is marked `stale`. An unlinked observation is removed (with its analysis) if the new result has no decoded part. |
 | Same key, different `rawPayload` | `409`. Nothing changes. |
 | Reprocessing that would remove an observation linked to an event | `409`. |
 | Body does not match the contract (bad JSON, unknown or missing field, wrong type, naive time, v2 without a result, ...) | `400`. Nothing is stored. |
@@ -185,14 +227,16 @@ The collector (`collector/`, see below) builds these messages and its tests chec
 - `decode_status` is `decoded` when `decoded` is present and `failed` when `decodeError` is present; the original is kept and the reason goes to `decode_error`. It is `raw_only` for `demo_sketch`.
 - The raw message and all derived rows are written in one transaction. A parallel redelivery waits on the unique key (`INSERT … ON CONFLICT DO NOTHING`, then `SELECT … FOR UPDATE`). The result is one raw message and at most one observation.
 - `received_at` is set by the server and is not part of the key. Times are compared with microsecond precision, so `Z` and `+02:00` spellings of the same instant are the same key.
-- The decoder is assumed deterministic per `decoderVersion`: a repeat with the same version is a duplicate even if its `decoded` part differs.
+- The decoder is assumed deterministic per `decoderVersion`: a repeat with the same version is a duplicate even if its `decoded` part differs. The analyzer is assumed deterministic per `analyzerVersion` in the same way.
+- A `stale` result is replaced by an analysis of the current decoding with the same or a newer `analyzerVersion`.
+- The analysis row is read after the raw row lock in a separate statement, so parallel deliveries of a newer analysis give one `analysis_updated` and duplicates for the rest.
 
 ### Events and observations
 
 | Method | Route | Description |
 |---|---|---|
 | GET | `/observations[?simulated=&eventId=&unlinked=true&limit=&cursor=]` | Observations, newest measurement interval first: `{ items, nextCursor }`. `limit` is 1 to 200, default 50. `eventId` and `unlinked=true` exclude each other. Each item has `href`, `eventId` (`null` = no event), `simulated`, `sourceSystem`, `payloadFormat`, `decodeStatus`, `interval`, `platformAt`, `impulseTypeName` and `impulseCount`. |
-| GET | `/observations/{id}` | Interval, message time, Kinéis metadata, acoustic features (`null` where not available), impulses, warnings, raw codes and `rawMessage` (origin, `simulated`, format, decode status and error, `rawPayload`). |
+| GET | `/observations/{id}` | Interval, message time, Kinéis metadata, acoustic features (`null` where not available), impulses, warnings, raw codes, `rawMessage` (origin, `simulated`, format, decode status and error, `rawPayload`) and `analysis`: `{ analyzerVersion, status: ok\|failed\|stale, errorCode, features, decoderVersion, updatedAt }`, or `null` when the observation has no analysis. |
 | POST | `/events` | Body `{ "title": "...", "occurredAt": "...", "zoneId": "<uuid, optional>", "note": "..." }`. Returns 201 with the event card and `Location`. An unknown zone returns 400. |
 | PUT | `/events/{id}/observations/{observationId}` | Links an observation to an event: `200 { eventId, observationId, changed }`. Repeating the same link returns `changed: false`. A link to another event returns 409, and the first link stays. Unknown IDs return 404. |
 | GET | `/events/{id}` | Event card: event, zone summary (`null` without a zone) and linked observations in time order, each with `href` to its details. |
@@ -210,6 +254,7 @@ The cassini-client Python database already uses the names `raw_messages`, `obser
 | `ingest.observations` | `id` uuid. `raw_message_id` is `UNIQUE`, FK → `raw_messages`. `field_event_id` is nullable, FK → `field_events`, indexed. The measurement interval (`interval_start <= interval_end`) is stored apart from the message time (`message_at`) and the platform time (`raw_messages.platform_at`). Decoder warnings, raw codes and Kinéis metadata are jsonb. |
 | `ingest.acoustic_details` | PK and FK `observation_id` → `observations` (cascade). Values the decoder cannot determine are stored as `NULL`. |
 | `ingest.impulses` | PK `(observation_id, seq)`, FK → `acoustic_details` (cascade). |
+| `ingest.observation_analysis` | PK and FK `observation_id` → `observations` (cascade): one current result per observation. `analyzer_version >= 1`, `status` `ok` (with `features` jsonb, no `error_code`), `failed` (with `error_code`, no `features`) or `stale` (keeps the previous values). `decoder_version` names the decoding the result was computed from. Written in the same transaction as the observation. |
 
 Every foreign key is covered by an index; a test checks this. `raw_messages.external_device_id` keeps the source platform's device ID as text. It is not mapped to `devices`: that table registers humidity test sensors with a unit, which is a different kind of device.
 
@@ -222,12 +267,13 @@ The collector connects [cassini-client](https://github.com/Cobak171717/cassini-c
 ~/cassini-client    git clone https://github.com/Cobak171717/cassini-client  (read-only for the collector)
 ```
 
-`CASSINI_CLIENT_DIR` overrides the checkout path; the default is `../cassini-client`.
+`CASSINI_CLIENT_DIR` overrides the checkout path; the default is `../cassini-client`. The external acoustic analyzer is another local checkout, `SENSOR_ANALYSIS_DIR` (default `../sensor-analysis`). Without it the analyzer tests are skipped with a message and all other tests run.
 
 ```sh
 cd collector
 uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt   # or python3.12 -m venv + pip
 CASSINI_API_URL=http://localhost:8080 .venv/bin/python -m cassini_collector mock --count 20   # synthetic, no ATT_TOKEN
+.venv/bin/python -m cassini_collector replay --device demo-1 < messages.jsonl   # synthetic {"at", "value"} lines
 .venv/bin/python -m cassini_collector flush --max-wait 60   # deliver what is still queued
 .venv/bin/python -m cassini_collector review                # messages the API rejected
 ATT_DEVICE_ID=... ATT_TOKEN=... .venv/bin/python -m cassini_collector run   # live: HTTP backfill + MQTT
@@ -238,6 +284,8 @@ ATT_DEVICE_ID=... ATT_TOKEN=... .venv/bin/python -m cassini_collector run   # li
 - **Queue.** The queue is a SQLite file (`COLLECTOR_QUEUE`, default `data/outbox.sqlite3`, WAL, `synchronous=FULL`). A message is deleted only after a 2xx. Network errors, 5xx, 408 and 429 are retried with exponential backoff (`COLLECTOR_BASE_DELAY_S` × 2^attempts, capped at `COLLECTOR_MAX_DELAY_S`, with jitter). 400, 409 and other 4xx move to the `review` table and are not retried. Restarting the collector resumes from the same file.
 - **Mock mode.** Mock messages are synthetic (`simulated: true`, `sourceSystem: cassini-mock`) and deterministic: the same `--seed`, `--start` and `--step` give the same keys, so repeating the import creates no duplicates. Mock mode needs no `ATT_TOKEN`; live modes still exit without one. Real messages use `sourceSystem: allthingstalk:<ATT_API_HOST>`.
 - **Decoder version.** `contract.DECODER_VERSION` names the decoding of the pinned upstream `decoder.py`. A test checks the file's hash, so a change upstream fails the test until the version is bumped. The API reprocesses stored messages when the version changes.
+- **Acoustic analysis.** After a successful decoding of an acoustic payload and before the message is queued, `cassini_collector.analysis` calls the external analyzer and adds `acousticAnalysis` (see the contract above). The analyzer is a separate local checkout (`SENSOR_ANALYSIS_DIR`, default `../sensor-analysis`); only its `src/<package>/processing/features.py` is loaded, from its file, and nothing is installed or copied into this repository. Each message is analysed once: a redelivery resends the queued body. An analyzer exception gives `status: failed` with `errorCode` `invalid_input` (input rejected), `analyzer_error` (any other exception) or `unexpected_output`; the raw payload and `decoded` are still sent and the decode status does not change. `demo_sketch`, decode errors and other sensor types get no analysis. Without the checkout the collector logs a warning and sends messages without the field. Queue bodies are serialized with `allow_nan=False`.
+- **Analyzer version.** `analysis.ANALYZER_VERSION` is an integer naming the results of the pinned features module; a test and the image build (`python -m cassini_collector.analysis --check`) compare the module's SHA-256 prefix with `ANALYZER_SHA256_PREFIX`. Bump the version when the module changes.
 - **Exit codes.** `mock`, `flush` and `backfill` exit with 0 when the queue is empty and 2 when messages are still pending after `--max-wait`.
 
 ### History import
@@ -260,7 +308,22 @@ v2             true             12        12        0         12         0      
 total                           17        17        0         17         0        0
 ```
 
-Exit code 0 means every source row was accepted (`created + duplicate = source`). Exit code 2 means some messages were rejected (they are in `review`) or are still pending (a later run sends them). Real raw rows do not store the Kinéis Device ID; pass `--kineis-device-id` to add it.
+That run predates the `updated` column. `updated` counts messages the API answered with `analysis_updated` or `reprocessed`: the same message got a newer analysis or decoding, and nothing was duplicated. Here is a real run of `test_history_reimport_after_an_analyzer_update_against_the_real_api` (6 source rows; the analyzer version is bumped before run 2):
+
+```
+--- run 2 (analyzer version bumped)
+payload_format simulated    source  accepted  created  duplicate  updated  rejected  pending
+demo_sketch    false             1         1        0          1        0         0        0
+v2             false             3         3        0          1        2         0        0
+v2             true              2         2        0          0        2         0        0
+total                            6         6        0          2        4         0        0
+--- run 3 (repeated)
+total                            6         6        0          6        0         0        0
+```
+
+The `demo_sketch` row and the Boolean value (a decode error) carry no analysis, so they stay duplicates.
+
+Exit code 0 means every source row was accepted (`created + duplicate + updated = source`). Exit code 2 means some messages were rejected (they are in `review`) or are still pending (a later run sends them). Real raw rows do not store the Kinéis Device ID; pass `--kineis-device-id` to add it.
 
 `tests/test_restart.py` covers this scenario: the API is down, the collector exits with messages queued, a new collector process flushes after the API is back, and a repeated import changes nothing; each message arrives exactly once. By default it runs against an in-process fake API. Set `CASSINI_API_URL_E2E` to run it against a real Cassini.Api with PostgreSQL.
 
@@ -283,6 +346,7 @@ npm run e2e           # Playwright, see below
   - origin: source, device and asset, format, decode status (with the error if any), decoder version, platform time;
   - the measurement interval;
   - acoustic features (`—` where not available);
+  - the external analysis: analyzer version, status (`ok`, `failed` with its error code, or `stale` with the older decoder version) and the labelled features. Levels are shown as uncalibrated codes; only times (ms) and frequencies (Hz) carry units. Observations stored without an analysis show "No analysis";
   - the impulses table.
 
   An unlinked observation can be linked to an event. A 409 (already linked elsewhere) shows the conflict and re-reads the observation. The tab also has a form that creates a test event, with an optional zone (the demo zones are offered).
@@ -305,3 +369,5 @@ Tile requests are intercepted with `page.route` and answered with a local stub (
 - the proxy answers 404 for `/api/ingest/messages`;
 - create an event for the demo water zone, link a synthetic observation, open the card after a reload and see its origin, features and impulses;
 - an observation without an event is shown as "No event".
+
+`e2e/analysis.spec.ts` imports `mock_v2` through the real collector (`collector replay`: decoding, external analysis, durable queue, HTTP delivery), checks the exact analysis on the observation, links it to an event and checks the same analysis on the event card after a reload. Locally it runs `collector/.venv` against the throwaway API; against a running stack set `E2E_COLLECTOR` (for Compose: `docker compose run --rm -T --no-deps collector`), otherwise it is skipped.

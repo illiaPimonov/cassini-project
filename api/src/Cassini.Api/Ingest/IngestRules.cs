@@ -25,6 +25,12 @@ public sealed record StoredRaw(
 
 public enum RedeliveryOutcome { Identical, Reprocess, Conflict }
 
+/// <summary>Current stored result of the external analysis of an observation.</summary>
+public sealed record StoredAnalysis(int AnalyzerVersion, string Status);
+
+/// <summary>What to do with the stored analysis: keep it, write the incoming one, or mark it stale.</summary>
+public enum AnalysisChange { None, Write, MarkStale }
+
 public static partial class IngestRules
 {
     public const int SchemaVersion = 1;
@@ -78,19 +84,64 @@ public static partial class IngestRules
         if (m.RawPayload.ValueKind == JsonValueKind.Undefined)
             return "rawPayload is required.";
 
-        switch (m.PayloadFormat)
+        var formatError = m.PayloadFormat switch
         {
-            case "demo_sketch":
-                return m.Decoded is null && m.DecodeError is null
-                    ? null
-                    : "payloadFormat demo_sketch is stored raw only and must not carry decoded or decodeError.";
-            case "v2":
-                if ((m.Decoded is null) == (m.DecodeError is null))
-                    return "payloadFormat v2 needs exactly one of decoded or decodeError.";
-                return m.Decoded is { } d ? CheckDecoded(d, out decoded) : CheckFailure(m.DecodeError!);
+            "demo_sketch" => m.Decoded is null && m.DecodeError is null
+                ? null
+                : "payloadFormat demo_sketch is stored raw only and must not carry decoded or decodeError.",
+            "v2" when (m.Decoded is null) == (m.DecodeError is null) =>
+                "payloadFormat v2 needs exactly one of decoded or decodeError.",
+            "v2" => m.Decoded is { } d ? CheckDecoded(d, out decoded) : CheckFailure(m.DecodeError!),
+            _ => "payloadFormat must be v2 or demo_sketch.",
+        };
+        if (formatError is not null || m.AcousticAnalysis is not { } analysis)
+            return formatError;
+        if (m.Decoded is not { SensorType: 0, Acoustic: not null })
+            return "acousticAnalysis is only accepted next to a decoded acoustic (sensorType 0) payload.";
+        return CheckAnalysis(analysis);
+    }
+
+    [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$")]
+    private static partial Regex ErrorCodePattern();
+
+    /// <summary>Ingest accepts ok (features, no errorCode) or failed (errorCode, no features); stale is set by the API only.</summary>
+    private static string? CheckAnalysis(AcousticAnalysis a)
+    {
+        if (a.AnalyzerVersion < 1)
+            return "acousticAnalysis.analyzerVersion must be an integer >= 1.";
+        switch (a.Status)
+        {
+            case AnalysisStatus.Ok:
+                if (a.ErrorCode is not null)
+                    return "acousticAnalysis.errorCode is only allowed with status failed.";
+                return a.Features is { } f ? CheckAnalysisFeatures(f) : "acousticAnalysis.features are required with status ok.";
+            case AnalysisStatus.Failed:
+                if (a.ErrorCode is null || !ErrorCodePattern().IsMatch(a.ErrorCode))
+                    return "acousticAnalysis.errorCode must match ^[a-z][a-z0-9_]{0,63}$ with status failed.";
+                return a.Features is null ? null : "acousticAnalysis.features must be null with status failed.";
             default:
-                return "payloadFormat must be v2 or demo_sketch.";
+                return "acousticAnalysis.status must be ok or failed.";
         }
+    }
+
+    private static string? CheckAnalysisFeatures(AnalysisFeatures f)
+    {
+        static bool In(double? v, double min, double max) => v is not { } x || double.IsFinite(x) && x >= min && x <= max;
+        foreach (var (name, value, min, max) in new (string, double?, double, double)[]
+                 {
+                     ("peakContrast", f.PeakContrast, -MaxCode, MaxCode),
+                     ("peakPositionRatio", f.PeakPositionRatio, 0, 1),
+                     ("widthAsymmetryMs", f.WidthAsymmetryMs, 0, double.MaxValue),
+                     ("impulseCount", f.ImpulseCount, 0, double.MaxValue),
+                     ("maxImpulseLevel", f.MaxImpulseLevel, 0, MaxCode),
+                     ("meanImpulseLevel", f.MeanImpulseLevel, 0, MaxCode),
+                     ("impulseTimeSpanMs", f.ImpulseTimeSpanMs, 0, double.MaxValue),
+                     ("meanDominantFreqHz", f.MeanDominantFreqHz, 0, double.MaxValue),
+                 })
+            if (!In(value, min, max))
+                return $"acousticAnalysis.features.{name} must be a finite number "
+                       + (max == double.MaxValue ? $">= {min}." : $"in {min}..{max}.");
+        return null;
     }
 
     private static string? CheckFailure(DecodeFailure f)
@@ -210,6 +261,25 @@ public static partial class IngestRules
     /// payload format and decoder version is a safe repeat. Otherwise the stored message is decoded anew
     /// (reprocessing), which keeps the observation ID and its event link and may not drop a linked observation.
     /// </summary>
+    /// <summary>
+    /// Analysis rule on a stored observation. Same decoding: only a newer analyzerVersion replaces the result
+    /// (or the same version, if the stored one is stale); a message without analysis or with an older version
+    /// changes nothing. New decoding (reprocessing): the incoming analysis is written; without one the stored
+    /// result is marked stale.
+    /// </summary>
+    public static AnalysisChange DecideAnalysis(StoredAnalysis? stored, int? incomingVersion, bool newDecoding)
+    {
+        if (incomingVersion is not { } incoming)
+            return newDecoding && stored is { Status: not AnalysisStatus.Stale } ? AnalysisChange.MarkStale : AnalysisChange.None;
+        if (stored is null || newDecoding)
+            return AnalysisChange.Write;
+        if (incoming > stored.AnalyzerVersion)
+            return AnalysisChange.Write;
+        return stored.Status == AnalysisStatus.Stale && incoming == stored.AnalyzerVersion
+            ? AnalysisChange.Write
+            : AnalysisChange.None;
+    }
+
     public static RedeliveryOutcome Classify(StoredRaw stored, string payloadFormat, string? decoderVersion, bool hasDecoded)
     {
         if (!stored.SameRawPayload)

@@ -67,7 +67,7 @@ public sealed class IngestSchemaTests(PostGisFixture pg) : IAsyncLifetime
             WHERE table_schema = 'ingest'
             """);
 
-        Assert.Equal(["acoustic_details", "field_events", "impulses", "observations", "raw_messages"], tables!);
+        Assert.Equal(["acoustic_details", "field_events", "impulses", "observation_analysis", "observations", "raw_messages"], tables!);
         Assert.Equal(0, await Sql.ScalarAsync<long>(_cs, """
             SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'
               AND table_name IN ('raw_messages', 'observations', 'acoustic', 'acoustic_details', 'impulses', 'field_events')
@@ -91,7 +91,7 @@ public sealed class IngestSchemaTests(PostGisFixture pg) : IAsyncLifetime
 
         Assert.Equal("legacy", await Sql.ScalarAsync<string>(cs, "SELECT device_id FROM public.raw_messages WHERE id = 1"));
         Assert.Equal(1L, await Sql.ScalarAsync<long>(cs, "SELECT count(*) FROM pg_views WHERE viewname = 'v_acoustic'"));
-        Assert.Equal(5L, await Sql.ScalarAsync<long>(cs,
+        Assert.Equal(6L, await Sql.ScalarAsync<long>(cs,
             "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'ingest'"));
     }
 
@@ -152,7 +152,7 @@ public sealed class IngestSchemaTests(PostGisFixture pg) : IAsyncLifetime
             "SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND connamespace = 'ingest'::regnamespace");
 
         Assert.Empty((await Sql.ScalarAsync<string[]>(_cs, unindexedFks))!);
-        Assert.Equal(5, fkCount); // events->zones, raw<-obs, events<-obs, obs<-acoustic, acoustic<-impulses
+        Assert.Equal(6, fkCount); // events->zones, raw<-obs, events<-obs, obs<-acoustic, acoustic<-impulses, obs<-analysis
 
         // The check itself must notice a missing index.
         await Sql.ExecAsync(_cs, "DROP INDEX ingest.ix_observations_field_event_id");
@@ -255,5 +255,55 @@ public sealed class IngestSchemaTests(PostGisFixture pg) : IAsyncLifetime
             """));
 
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, state);
+    }
+
+    private static string AnalysisInsert(string observationId, string status = "'ok'", string errorCode = "NULL",
+        string features = "'{\"peakContrast\": 170}'", int version = 1) => $"""
+        INSERT INTO ingest.observation_analysis (observation_id, analyzer_version, status, error_code, features,
+                                                 decoder_version, updated_at)
+        VALUES ('{observationId}', {version}, {status}, {errorCode}, {features}, 'v1', now())
+        """;
+
+    [Fact]
+    public async Task Observation_has_at_most_one_analysis_removed_with_the_observation()
+    {
+        await Sql.ExecAsync(_cs, RawInsert(Raw1));
+        await Sql.ExecAsync(_cs, ObservationInsert(Obs1, Raw1));
+        await Sql.ExecAsync(_cs, AnalysisInsert(Obs1));
+
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, await SqlStateOf(() => Sql.ExecAsync(_cs, AnalysisInsert(Obs1))));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, await SqlStateOf(() => Sql.ExecAsync(_cs, AnalysisInsert(Obs2))));
+
+        await Sql.ExecAsync(_cs, $"DELETE FROM ingest.observations WHERE id = '{Obs1}'");
+        Assert.Equal(0L, await Sql.ScalarAsync<long>(_cs, "SELECT count(*) FROM ingest.observation_analysis"));
+    }
+
+    [Theory]
+    [InlineData("'unknown'", "NULL", "'{}'", 1)]       // status enumeration
+    [InlineData("'ok'", "NULL", "NULL", 1)]            // ok needs features
+    [InlineData("'ok'", "'x'", "'{}'", 1)]             // ok has no error code
+    [InlineData("'failed'", "NULL", "NULL", 1)]        // failed needs an error code
+    [InlineData("'failed'", "'x'", "'{}'", 1)]         // failed has no features
+    [InlineData("'ok'", "NULL", "'{}'", 0)]            // versions start at 1
+    public async Task Analysis_status_error_code_and_features_are_checked(string status, string errorCode, string features, int version)
+    {
+        await Sql.ExecAsync(_cs, RawInsert(Raw1));
+        await Sql.ExecAsync(_cs, ObservationInsert(Obs1, Raw1));
+
+        var state = await SqlStateOf(() => Sql.ExecAsync(_cs, AnalysisInsert(Obs1, status, errorCode, features, version)));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, state);
+    }
+
+    [Theory]
+    [InlineData("'stale'", "NULL", "'{}'")]
+    [InlineData("'stale'", "'invalid_input'", "NULL")]
+    [InlineData("'failed'", "'invalid_input'", "NULL")]
+    public async Task Stale_keeps_whatever_the_previous_result_had(string status, string errorCode, string features)
+    {
+        await Sql.ExecAsync(_cs, RawInsert(Raw1));
+        await Sql.ExecAsync(_cs, ObservationInsert(Obs1, Raw1));
+
+        await Sql.ExecAsync(_cs, AnalysisInsert(Obs1, status, errorCode, features));
     }
 }

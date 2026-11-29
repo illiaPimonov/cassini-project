@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .contract import key_text
+from .contract import body_text, key_text
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pending (
@@ -72,7 +72,7 @@ class Outbox:
     def enqueue(self, message: dict) -> str:
         """Queue a message. The same key with the same body is kept once; a new body (e.g. another decoder
         version) replaces the queued one and is due immediately."""
-        key, body, now = key_text(message), json.dumps(message, sort_keys=True), self.clock()
+        key, body, now = key_text(message), body_text(message), self.clock()
         with self.lock:
             self.conn.execute(
                 "INSERT INTO pending (key, body, next_attempt_at, created_at) VALUES (?, ?, ?, ?) "
@@ -101,7 +101,7 @@ class Outbox:
 
     def delete(self, item: Item):
         with self.lock:  # only the body that was sent; a newer body queued meanwhile stays
-            self.conn.execute("DELETE FROM pending WHERE key = ? AND body = ?", (item.key, json.dumps(item.body, sort_keys=True)))
+            self.conn.execute("DELETE FROM pending WHERE key = ? AND body = ?", (item.key, body_text(item.body)))
 
     def reschedule(self, item: Item, delay_s: float, error: str):
         with self.lock:
@@ -109,7 +109,7 @@ class Outbox:
                               "WHERE key = ?", (self.clock() + delay_s, error[:2000], item.key))
 
     def to_review(self, item: Item, status: int, response: str):
-        body = json.dumps(item.body, sort_keys=True)
+        body = body_text(item.body)
         with self.lock, self.conn:
             self.conn.execute("BEGIN IMMEDIATE")
             self.conn.execute("INSERT INTO review (key, body, status, response, created_at) VALUES (?, ?, ?, ?, ?)",

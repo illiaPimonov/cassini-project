@@ -54,6 +54,7 @@ public sealed class CassiniDbContext(DbContextOptions<CassiniDbContext> options)
     public DbSet<RawMessage> RawMessages => Set<RawMessage>();
     public DbSet<Observation> Observations => Set<Observation>();
     public DbSet<AcousticDetails> AcousticDetails => Set<AcousticDetails>();
+    public DbSet<ObservationAnalysis> ObservationAnalyses => Set<ObservationAnalysis>();
     public DbSet<Impulse> Impulses => Set<Impulse>();
 
     /// <summary>Schema of the stage-2 ingest tables, separate from the cassini-client Python tables of the same names.</summary>
@@ -107,6 +108,21 @@ public sealed class CassiniDbContext(DbContextOptions<CassiniDbContext> options)
             e.ToTable("impulses", IngestSchema);
             e.HasKey(i => new { i.ObservationId, i.Seq });
             e.HasOne<AcousticDetails>().WithMany().HasForeignKey(i => i.ObservationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ObservationAnalysis>(e =>
+        {
+            e.ToTable("observation_analysis", IngestSchema, t =>
+            {
+                t.HasCheckConstraint("ck_observation_analysis_version", "analyzer_version >= 1");
+                t.HasCheckConstraint("ck_observation_analysis_status",
+                    "(status = 'ok' AND features IS NOT NULL AND error_code IS NULL)" +
+                    " OR (status = 'failed' AND error_code IS NOT NULL AND features IS NULL)" +
+                    " OR status = 'stale'");
+            });
+            e.HasKey(a => a.ObservationId);
+            e.Property(a => a.Features).HasColumnType("jsonb");
+            e.HasOne<Observation>().WithOne().HasForeignKey<ObservationAnalysis>(a => a.ObservationId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

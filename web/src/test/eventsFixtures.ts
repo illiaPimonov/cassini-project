@@ -46,6 +46,14 @@ export function observation(id: string, overrides: Partial<ObservationDetail> = 
       { seq: 2, peakOffsetMs: 32000, peakAt: "2026-11-28T10:03:52+00:00", peakLevel: 220, durationMs: null, durationMaxMs: null,
         attackMs: null, decayMs: null, dominantFreqHz: null, lowShare: null, midShare: null, highShare: null },
     ],
+    analysis: {
+      analyzerVersion: 1, status: "ok", errorCode: null, decoderVersion: "mvp-kineis-v2/1",
+      updatedAt: "2026-11-28T10:05:01+00:00",
+      features: {
+        peakContrast: 170, peakPositionRatio: 16000 / 60000, widthAsymmetryMs: null, impulseCount: 2, maxImpulseLevel: 220,
+        meanImpulseLevel: 200, impulseTimeSpanMs: 30400, meanDominantFreqHz: 1000,
+      },
+    },
     rawMessage: {
       id: `raw-${id}`, sourceSystem: "cassini-mock", deviceExternalId: "mock-device-001", asset: "mock",
       platformAt: "2026-11-28T10:05:00+00:00", receivedAt: "2026-11-28T10:05:01+00:00", simulated: true,

@@ -346,6 +346,49 @@ namespace Cassini.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Cassini.Api.Data.ObservationAnalysis", b =>
+                {
+                    b.Property<Guid>("ObservationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("observation_id");
+
+                    b.Property<int>("AnalyzerVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("analyzer_version");
+
+                    b.Property<string>("DecoderVersion")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("decoder_version");
+
+                    b.Property<string>("ErrorCode")
+                        .HasColumnType("text")
+                        .HasColumnName("error_code");
+
+                    b.Property<string>("Features")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("features");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("ObservationId")
+                        .HasName("pk_observation_analysis");
+
+                    b.ToTable("observation_analysis", "ingest", t =>
+                        {
+                            t.HasCheckConstraint("ck_observation_analysis_status", "(status = 'ok' AND features IS NOT NULL AND error_code IS NULL) OR (status = 'failed' AND error_code IS NOT NULL AND features IS NULL) OR status = 'stale'");
+
+                            t.HasCheckConstraint("ck_observation_analysis_version", "analyzer_version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Cassini.Api.Data.RawMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -621,6 +664,16 @@ namespace Cassini.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_observations_raw_messages_raw_message_id");
+                });
+
+            modelBuilder.Entity("Cassini.Api.Data.ObservationAnalysis", b =>
+                {
+                    b.HasOne("Cassini.Api.Data.Observation", null)
+                        .WithOne()
+                        .HasForeignKey("Cassini.Api.Data.ObservationAnalysis", "ObservationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_observation_analysis_observations_observation_id");
                 });
 
             modelBuilder.Entity("Cassini.Api.Data.Reading", b =>

@@ -66,3 +66,9 @@ def test_restart_against_the_real_api_stores_each_message_once(tmp_path):
     mine = [i for i in items if i["deviceExternalId"] == device]
     assert len(mine) == 3
     assert len({i["rawMessageId"] for i in mine}) == 3
+    from cassini_collector import analysis
+    if analysis.features_file() is not None:  # one current analysis result per observation
+        for i in mine:
+            with urllib.request.urlopen(f"{E2E_URL}/observations/{i['id']}") as r:
+                a = json.load(r)["analysis"]
+            assert (a["analyzerVersion"], a["status"]) == (analysis.ANALYZER_VERSION, "ok")
