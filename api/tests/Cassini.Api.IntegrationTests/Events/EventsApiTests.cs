@@ -143,6 +143,31 @@ public sealed class EventsApiTests(PostGisFixture pg) : ApiTestBase(pg)
         Assert.Empty(card.GetProperty("observations").EnumerateArray());
     }
 
+    [Fact]
+    public async Task Zone_observations_only_include_linked_acoustics_and_distinguish_empty_from_missing()
+    {
+        var zone = await InsertZoneAsync(30, 50, 30.1, 50.1);
+        var emptyZone = await InsertZoneAsync(31, 50, 31.1, 50.1);
+        var first = await IngestAsync();
+        var second = await IngestAsync(minutes: 10, simulated: false);
+        var other = await IngestAsync(minutes: 20);
+        (await LinkAsync(await CreateEventAsync(zone), first)).Dispose();
+        (await LinkAsync(await CreateEventAsync(zone), second)).Dispose();
+        (await LinkAsync(await CreateEventAsync(emptyZone), other)).Dispose();
+
+        var rows = (await GetAsync($"/zones/{zone}/observations")).EnumerateArray().ToArray();
+
+        Assert.Equal([second, first], rows.Select(row => row.GetProperty("id").GetGuid()));
+        Assert.False(rows[0].GetProperty("simulated").GetBoolean());
+        Assert.True(rows[1].GetProperty("simulated").GetBoolean());
+        Assert.Equal("dual", rows[1].GetProperty("soundType").GetString());
+
+        var withoutSound = await InsertZoneAsync(32, 50, 32.1, 50.1);
+        Assert.Empty((await GetAsync($"/zones/{withoutSound}/observations")).EnumerateArray());
+        using var missing = await Client.GetAsync($"/zones/{Guid.NewGuid()}/observations");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
     // ---------- linking ----------
 
     [Fact]

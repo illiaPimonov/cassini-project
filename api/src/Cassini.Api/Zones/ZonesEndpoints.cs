@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Cassini.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,6 +14,7 @@ public static class ZonesEndpoints
         zones.MapGet("", ListAsync);
         zones.MapPost("", CreateAsync);
         zones.MapGet("{id:guid}", GetAsync);
+        zones.MapGet("{id:guid}/observations", ListObservationsAsync);
         return app;
     }
 
@@ -52,6 +54,45 @@ public static class ZonesEndpoints
             : Results.Json(ZoneDetail.From(zone), contentType: GeoJsonContentType);
     }
 
+    private static async Task<IResult> ListObservationsAsync(Guid id, CassiniDbContext db, CancellationToken ct)
+    {
+        if (!await db.Zones.AnyAsync(z => z.Id == id, ct))
+            return Results.Problem(detail: $"Zone {id} not found.", statusCode: StatusCodes.Status404NotFound);
+
+        var rows = await (
+            from e in db.FieldEvents.AsNoTracking()
+            where e.ZoneId == id
+            join o in db.Observations on e.Id equals o.FieldEventId
+            where o.SensorType == 0
+            join r in db.RawMessages on o.RawMessageId equals r.Id
+            join a in db.AcousticDetails on o.Id equals a.ObservationId into acoustics
+            from a in acoustics.DefaultIfEmpty()
+            orderby o.IntervalStart descending, o.Id
+            select new
+            {
+                o.Id, ObservedAt = o.IntervalStart, r.SourceSystem, r.Simulated,
+                ImpulseType = a == null ? null : a.ImpulseTypeName,
+                DemoPayload = r.Simulated && r.SourceSystem == "cassini-ecology-demo" ? r.RawPayload : null,
+            }).ToListAsync(ct);
+
+        return Results.Ok(rows.Select(row => new ZoneObservation(
+            row.Id, row.ObservedAt, DemoLabel(row.DemoPayload) ?? row.ImpulseType ?? "Acoustic",
+            row.SourceSystem, row.Simulated)));
+    }
+
+    private static string? DemoLabel(string? payload)
+    {
+        if (payload is null)
+            return null;
+
+        using var document = JsonDocument.Parse(payload);
+        return document.RootElement.ValueKind == JsonValueKind.Object &&
+               document.RootElement.TryGetProperty("label", out var label) &&
+               label.ValueKind == JsonValueKind.String
+            ? label.GetString()
+            : null;
+    }
+
     private static async Task<IResult> CreateAsync(
         CreateZoneRequest request, CassiniDbContext db, HttpResponse response, CancellationToken ct)
     {
@@ -85,3 +126,5 @@ public static class ZonesEndpoints
 }
 
 public sealed record CreateZoneRequest(double[]? Bbox, string? Kind, string? ObservedAt, string? Hypothesis);
+
+public sealed record ZoneObservation(Guid Id, DateTimeOffset ObservedAt, string SoundType, string SourceSystem, bool Simulated);
