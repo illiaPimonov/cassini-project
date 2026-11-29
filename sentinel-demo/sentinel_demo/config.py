@@ -18,10 +18,12 @@ DEFAULT_AFTER = "S2B_T33UWS_20250427T101242_L2A"
 # STAC asset key -> file name; reflectance scale/offset come from each asset's raster:bands.
 BANDS = {"green": "green.tif", "swir16": "swir16.tif", "scl": "scl.tif"}
 
-TITLE = "Произошло происшествие X"
-NOTE = "Учебный сценарий. Изменение снежного покрова на демонстрационном участке"
-HYPOTHESIS_REAL = "Изменение снежного покрова по снимкам Copernicus Sentinel-2 (учебный сценарий)"
-HYPOTHESIS_SIMULATED = "Симулированное изменение на снимке Copernicus Sentinel-2"
+# The zone found on the imagery is an incident; acoustic sensors are dispatched to it (scenario text only).
+INCIDENT_PREFIX = "Incident"
+NOTE = ("Training scenario. Snow cover change detected on Copernicus Sentinel-2 imagery; "
+        "acoustic sensors dispatched to the zone.")
+HYPOTHESIS_REAL = "Snow cover change detected on Copernicus Sentinel-2 imagery"
+HYPOTHESIS_SIMULATED = "Simulated change on Copernicus Sentinel-2 imagery"
 
 # Namespace of the deterministic UUIDv5 ids of this demo.
 NAMESPACE = uuid.UUID("6f1c2a52-3b0e-5d7c-9a41-0c5e8d2f7b13")

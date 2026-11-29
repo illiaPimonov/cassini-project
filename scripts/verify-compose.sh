@@ -127,8 +127,9 @@ szones=$(curl -fsS "$BASE/api/zones?bbox=15.68,50.71,15.78,50.76" | json \
 sevents=$(curl -fsS "$BASE/api/events" | json "d.filter(e=>e.zoneId==='$szone').map(e=>e.id).join()")
 [[ "$sevents" == "$sevent" ]] || fail "expected exactly event $sevent for the zone, got '$sevents'"
 scard=$(curl -fsS "$BASE/api/events/$sevent" | json \
-  "[d.title,d.note,d.observations.map(o=>o.id).join(),d.observations.every(o=>o.simulated)].join('|')")
-[[ "$scard" == "Произошло происшествие X|Учебный сценарий. Изменение снежного покрова на демонстрационном участке|$sobs|true" ]] \
+  "[/^Incident [0-9a-f]{8}\$/.test(d.title),d.note,d.observations.map(o=>o.id).join(),d.observations.every(o=>o.simulated)].join('|')")
+SNOTE="Training scenario. Snow cover change detected on Copernicus Sentinel-2 imagery; acoustic sensors dispatched to the zone."
+[[ "$scard" == "true|$SNOTE|$sobs|true" ]] \
   || fail "unexpected event card: $scard"
 [[ "$(curl -fsS "$BASE/api/observations/$sobs" | json 'd.analysis&&d.analysis.status')" == ok ]] || fail "demo observation has no analysis"
 pass "sentinel-demo: after an interrupted run and two runs exactly 1 zone, 1 event and 1 synthetic observation ($BASE/events/$sevent)"

@@ -53,8 +53,8 @@ def test_two_runs_give_one_zone_one_event_one_observation(data_dir):
     ids = demo.demo_ids(demo.load(data_dir)[0])
     assert counts(ids) == (1, 1, 1)
     card = get(f"/events/{ids.event}")
-    assert card["title"] == "Произошло происшествие X"
-    assert card["note"] == "Учебный сценарий. Изменение снежного покрова на демонстрационном участке"
+    assert card["title"] == demo.incident_title(ids.zone)
+    assert card["note"] == config.NOTE
     assert card["zone"]["id"] == str(ids.zone)
     assert [o["id"] for o in card["observations"]] == [first["observationId"]]
     assert card["observations"][0]["simulated"] is True

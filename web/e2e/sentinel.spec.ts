@@ -11,8 +11,10 @@ import { expect, test } from "./fixtures";
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const API_URL =
   process.env.E2E_API_URL ?? (process.env.E2E_BASE_URL ? undefined : `http://127.0.0.1:${process.env.E2E_API_PORT ?? "58180"}`);
-const TITLE = "Произошло происшествие X";
-const NOTE = "Учебный сценарий. Изменение снежного покрова на демонстрационном участке";
+/** `Incident <8 hex>`: the first 8 hex of SHA-256 of the zone id. */
+const TITLE = /^Incident [0-9a-f]{8}$/;
+const NOTE =
+  "Training scenario. Snow cover change detected on Copernicus Sentinel-2 imagery; acoustic sensors dispatched to the zone.";
 
 interface DemoResult {
   zoneId: string;

@@ -1,5 +1,6 @@
 """Demo steps: deterministic ids, request bodies and the synthetic sound packet."""
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -58,24 +59,35 @@ def test_zone_body_carries_geometry_and_provenance():
     assert p["sceneIds"] == ["S2A_BEFORE", "S2B_AFTER"]
     assert p["crs"] == "EPSG:32633" and p["algorithmVersion"] == config.ALGORITHM_VERSION
     assert p["attribution"] == "Contains modified Copernicus Sentinel data 2025"
-    assert body["hypothesis"] == config.HYPOTHESIS_REAL
+    assert body["hypothesis"] == "Snow cover change detected on Copernicus Sentinel-2 imagery"
     json.dumps(body, allow_nan=False)
 
 
 def test_synthetic_input_is_labelled_as_simulated():
     body = demo.zone_body(manifest(source="synthetic", synthetic=True), CHANGE, demo.demo_ids(manifest()))
 
-    assert body["hypothesis"] == "Симулированное изменение на снимке Copernicus Sentinel-2"
+    assert body["hypothesis"] == "Simulated change on Copernicus Sentinel-2 imagery"
     assert body["provenance"]["synthetic"] is True
 
 
-def test_event_body_has_the_exercise_title_note_and_zone():
+def test_incident_number_is_the_first_8_hex_of_sha256_of_the_zone_id():
+    import hashlib
+    zone = demo.demo_ids(manifest()).zone
+
+    assert demo.incident_title(zone) == "Incident " + hashlib.sha256(str(zone).encode()).hexdigest()[:8]
+    assert demo.incident_title(zone) == demo.incident_title(zone)
+    assert demo.incident_title(demo.demo_ids(manifest(after="S2B_OTHER")).zone) != demo.incident_title(zone)
+
+
+def test_event_body_is_the_incident_of_the_zone_with_the_training_note():
     ids = demo.demo_ids(manifest())
     body = demo.event_body(demo.zone_body(manifest(), CHANGE, ids), ids)
 
-    assert body == {"id": str(ids.event), "title": "Произошло происшествие X", "zoneId": str(ids.zone),
+    assert body == {"id": str(ids.event), "title": demo.incident_title(ids.zone), "zoneId": str(ids.zone),
                     "occurredAt": "2025-04-27T10:16:33.123000Z",
-                    "note": "Учебный сценарий. Изменение снежного покрова на демонстрационном участке"}
+                    "note": "Training scenario. Snow cover change detected on Copernicus Sentinel-2 imagery; "
+                            "acoustic sensors dispatched to the zone."}
+    assert re.fullmatch(r"Incident [0-9a-f]{8}", body["title"])
 
 
 def test_sound_packet_is_mock_v2_moved_by_whole_hours_into_the_zone():

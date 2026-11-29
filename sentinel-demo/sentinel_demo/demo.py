@@ -6,6 +6,7 @@ also after an interrupted run, therefore ends with exactly one zone, one event a
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -88,8 +89,14 @@ def zone_body(manifest: dict, change: ChangeResult, ids: DemoIds) -> dict:
     }
 
 
+def incident_title(zone_id: uuid.UUID) -> str:
+    """`Incident <8 hex>`: looks like a random hash but is stable for the zone, so reruns create no duplicates."""
+    return f"{config.INCIDENT_PREFIX} {hashlib.sha256(str(zone_id).encode()).hexdigest()[:8]}"
+
+
 def event_body(zone: dict, ids: DemoIds) -> dict:
-    return {"id": str(ids.event), "title": config.TITLE, "occurredAt": zone["observedAt"], "zoneId": str(ids.zone),
+    """The incident of the zone (one per zone)."""
+    return {"id": str(ids.event), "title": incident_title(ids.zone), "occurredAt": zone["observedAt"], "zoneId": str(ids.zone),
             "note": config.NOTE}
 
 

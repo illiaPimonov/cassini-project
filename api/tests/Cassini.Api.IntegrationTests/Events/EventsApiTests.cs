@@ -151,8 +151,9 @@ public sealed class EventsApiTests(PostGisFixture pg) : ApiTestBase(pg)
         var first = await IngestAsync();
         var second = await IngestAsync(minutes: 10, simulated: false);
         var other = await IngestAsync(minutes: 20);
-        (await LinkAsync(await CreateEventAsync(zone), first)).Dispose();
-        (await LinkAsync(await CreateEventAsync(zone), second)).Dispose();
+        var incident = await CreateEventAsync(zone); // a zone has one incident
+        (await LinkAsync(incident, first)).Dispose();
+        (await LinkAsync(incident, second)).Dispose();
         (await LinkAsync(await CreateEventAsync(emptyZone), other)).Dispose();
 
         var rows = (await GetAsync($"/zones/{zone}/observations")).EnumerateArray().ToArray();
