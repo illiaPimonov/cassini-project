@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verifies the compose-demo acceptance criteria against the real Docker Compose stack.
 # Needs Docker, Node.js and curl; run from the repository root with a .env file present and the
-# cassini-client checkout next to it (or CASSINI_CLIENT_DIR).
+# cassini-client and external analyzer checkouts next to it (or CASSINI_CLIENT_DIR / SENSOR_ANALYSIS_DIR).
 # It never deletes the pgdata volume (`down` without -v).
 set -euo pipefail
 
@@ -84,6 +84,35 @@ linked=$(curl -fsS "$BASE/api/events/$event" | json 'd.observations.map(o=>o.id)
 [[ "$(mock)" == 20 ]] || fail "after restart: $(mock) synthetic observations"
 pass "event link survived down && up; collector re-run after restart added nothing"
 
-echo "== 5. full Playwright e2e against the running stack"
-(cd web && E2E_BASE_URL=http://localhost:3000 npx playwright test --reporter=line) || fail "e2e against compose failed"
+echo "== 5. external acoustic analysis of mock_v2, imported through the collector, survives down && up"
+COLLECTOR_RUN="docker compose run --rm -T --no-deps collector"
+docker compose run --rm --no-deps --entrypoint python collector -m cassini_collector.analysis --check >/dev/null 2>&1 \
+  || fail "collector image has no matching external analyzer (SENSOR_ANALYSIS_DIR)"
+device="verify-analysis-$RANDOM$RANDOM"
+node -e "const m=require('./contracts/fixtures/mock_v2.json');console.log(JSON.stringify({at:m.platformAt,value:m.rawPayload}))" \
+  | $COLLECTOR_RUN replay --device "$device" --asset payload --max-wait 60 2>/dev/null | grep -q '"pending": 0, "review": 0' \
+  || fail "collector replay of mock_v2 did not deliver"
+aobs=$(curl -fsS "$BASE/api/observations?simulated=true&unlinked=true&limit=200" | json \
+  "d.items.filter(o=>o.deviceExternalId==='$device').map(o=>o.id).join()")
+[[ "$aobs" =~ ^[0-9a-f-]{36}$ ]] || fail "expected one observation for $device, got '$aobs'"
+same_analysis() { curl -fsS "$BASE/api/observations/$aobs" | json \
+  "(()=>{const a=d.analysis,f=require('./contracts/fixtures/mock_v2.json').acousticAnalysis;const k=Object.keys(f.features);return !!a&&a.status===f.status&&a.analyzerVersion===f.analyzerVersion&&k.length===Object.keys(a.features).length&&k.every(x=>a.features[x]===f.features[x])})()"; }
+[[ "$(same_analysis)" == true ]] || fail "GET /observations/$aobs does not return the mock_v2 analysis"
+aevent=$(curl -fsS -X POST "$BASE/api/events" -H 'content-type: application/json' \
+  -d "{\"title\":\"verify-compose analysis\",\"occurredAt\":\"2026-11-28T00:00:00Z\",\"zoneId\":\"$WATER\"}" | json 'd.id')
+curl -fsS -X PUT "$BASE/api/events/$aevent/observations/$aobs" >/dev/null || fail "linking the analysed observation failed"
+docker compose down >/dev/null 2>&1
+docker compose up -d --wait >/dev/null 2>&1 || fail "docker compose up after down failed"
+alinked=$(curl -fsS "$BASE/api/events/$aevent" | json 'd.observations.map(o=>o.href).join()')
+[[ "$alinked" == "/observations/$aobs" ]] || fail "after restart event $aevent has '$alinked'"
+[[ "$(same_analysis)" == true ]] || fail "analysis of $aobs changed after down && up"
+again=$(node -e "const m=require('./contracts/fixtures/mock_v2.json');console.log(JSON.stringify({at:m.platformAt,value:m.rawPayload}))" \
+  | $COLLECTOR_RUN replay --device "$device" --asset payload --max-wait 60 2>/dev/null | grep -c '"pending": 0, "review": 0')
+[[ "$again" == 1 && "$(curl -fsS "$BASE/api/observations/$aobs" | json 'd.eventId')" == "$aevent" ]] \
+  || fail "repeated replay changed the analysed observation"
+pass "mock_v2 via collector: analysis $(curl -fsS "$BASE/api/observations/$aobs" | json '`v${d.analysis.analyzerVersion} ${d.analysis.status}`') on observation and event card, kept after down && up and a repeat"
+
+echo "== 6. full Playwright e2e against the running stack (collector import through Compose)"
+(cd web && E2E_BASE_URL=http://localhost:3000 E2E_COLLECTOR="$COLLECTOR_RUN" npx playwright test --reporter=line) \
+  || fail "e2e against compose failed"
 pass "full e2e passed against docker compose"

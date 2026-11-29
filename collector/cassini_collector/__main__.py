@@ -1,6 +1,8 @@
 """cassini-collector: sends cassini-client messages to Cassini.Api POST /ingest/messages.
 
     python -m cassini_collector mock [--count 20] [--seed 1] [--start ISO] [--step 300] [--max-wait 30]
+    python -m cassini_collector replay [--device ID] [--asset payload] [--max-wait 30] < messages.jsonl
+                                                           # synthetic platform messages {"at", "value"}, one per line
     python -m cassini_collector flush [--max-wait 30]       # deliver what is queued, then exit
     python -m cassini_collector review                     # messages the API rejected (400/409)
     python -m cassini_collector backfill [--days 7]        # live: HTTP history only (needs ATT_TOKEN)
@@ -39,6 +41,10 @@ def main(argv=None) -> int:
     m.add_argument("--start", default="2026-11-28T00:00:00Z", help="platform time of the first message")
     m.add_argument("--step", type=int, default=300, help="seconds between messages")
     m.add_argument("--max-wait", type=float, default=30)
+    rp = sub.add_parser("replay", help="queue and send synthetic platform messages read from stdin (no ATT_TOKEN needed)")
+    rp.add_argument("--device", default=os.getenv("ATT_DEVICE_ID") or MOCK_DEVICE)
+    rp.add_argument("--asset", default="payload")
+    rp.add_argument("--max-wait", type=float, default=30)
     f = sub.add_parser("flush")
     f.add_argument("--max-wait", type=float, default=30)
     sub.add_parser("review")
@@ -70,6 +76,14 @@ def main(argv=None) -> int:
         from . import live  # imports nothing network-related until a live mode is chosen
         pending = live.run(outbox, delivery, mqtt=args.cmd == "run", days=getattr(args, "days", None))
         return report(outbox, pending)
+
+    if args.cmd == "replay":
+        # Same pipeline as mock mode: decoding, analysis, durable queue; always simulated (sourceSystem cassini-mock).
+        pipeline = Pipeline(outbox, delivery, source_system="cassini-mock", device_id=args.device,
+                            interval_s=int(os.getenv("ATT_OBSERVATION_INTERVAL_S", "60")))
+        for line in sys.stdin:
+            if line.strip():
+                pipeline.handle(args.asset, json.loads(line), "replay", simulated=True)
 
     if args.cmd == "mock":
         interval_s = int(os.getenv("ATT_OBSERVATION_INTERVAL_S", "60"))

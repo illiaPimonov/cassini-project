@@ -1,4 +1,5 @@
 """The HTTP adapter runs after the existing upstream decoding; mock mode needs no ATT_TOKEN."""
+import json
 import os
 import subprocess
 import sys
@@ -75,3 +76,24 @@ def test_live_mode_still_requires_a_token(tmp_path):
                          capture_output=True, text=True, timeout=60)
 
     assert run.returncode != 0 and "ATT_TOKEN" in run.stderr + run.stdout
+
+
+def test_replay_sends_synthetic_platform_messages_from_stdin_through_the_pipeline(tmp_path, fake_api):
+    """replay: one platform message {"at", "value"} per line -> the same contract message as the shared fixture."""
+    from cassini_collector import analysis
+    from conftest import CONTRACTS
+    fixture = json.loads((CONTRACTS / "fixtures" / "mock_v2.json").read_text())
+    line = json.dumps({"at": fixture["platformAt"], "value": fixture["rawPayload"]})
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ATT_")}
+    env.update(CASSINI_API_URL=fake_api.url, COLLECTOR_QUEUE=str(tmp_path / "q.sqlite3"))
+
+    run = subprocess.run([sys.executable, "-m", "cassini_collector", "replay", "--device", "fixture-device-001",
+                          "--asset", "payload", "--max-wait", "10"], cwd=COLLECTOR, env=env, input=line + "\n",
+                         capture_output=True, text=True, timeout=60)
+
+    assert run.returncode == 0, run.stderr
+    assert '"pending": 0' in run.stdout
+    (sent,) = fake_api.stored.values()
+    if analysis.features_file() is None:
+        fixture.pop("acousticAnalysis")
+    assert sent == fixture

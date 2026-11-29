@@ -52,9 +52,10 @@ cd generator && npm test     # node:test, no dependencies
 - the generator run twice (288 readings, no duplicates);
 - a decision surviving `docker compose down && docker compose up`;
 - the collector: 20 synthetic observations, a repeated import with no duplicates, `/api/ingest` closed, `ATT_TOKEN` only in `collector`, an event link surviving `down && up`;
-- the full Playwright suite against `http://localhost:3000`.
+- the external acoustic analysis: the collector image has the pinned analyzer, `mock_v2` is replayed through the Compose collector, `GET /observations/{id}` returns exactly the fixture's analysis, the observation is linked to an event, and after `down && up` the event still holds it with the same analysis; a repeated replay changes nothing;
+- the full Playwright suite against `http://localhost:3000`, with `E2E_COLLECTOR="docker compose run --rm -T --no-deps collector"` so the analysis scenario imports through the Compose collector.
 
-Real output of the last run (2026-11-28, macOS arm64, Docker Desktop):
+Real output of the last run (2026-11-29, macOS arm64, Docker Desktop):
 
 ```
 PASS stack is up; migrate exited 0; api and web are healthy
@@ -62,12 +63,13 @@ PASS only web is published, on localhost:3000 (127.0.0.1 and ::1)
 PASS map page renders and the API returns 3 demo zones in Ukraine
 Session closed at 2026-03-02T00:00:00Z. Total: 288 readings, 0 accepted, 288 duplicates.
 PASS 288 readings, 5-minute steps, sequences 1..288; the re-run added nothing
-PASS decision 'confirmed' (version 6) survived down && up
+PASS decision 'confirmed' (version 10) survived down && up
 PASS docker compose up delivered 20 synthetic observations through the collector
 PASS repeated import: queue empty, nothing rejected, still 20 observations
 PASS /ingest is not reachable from outside (proxy 404, api unpublished); ATT_TOKEN only reaches collector
 PASS event link survived down && up; collector re-run after restart added nothing
-  10 passed (6.5s)
+PASS mock_v2 via collector: analysis v1 ok on observation and event card, kept after down && up and a repeat
+  11 passed (9.7s)
 PASS full e2e passed against docker compose
 ```
 
@@ -76,6 +78,21 @@ The generator line shows duplicates because the volume already held that day fro
 2. After `api` became healthy, a new `collector flush` process using the same queue volume printed `{"pending": 0, "review": 0}`.
 3. A repeated import also printed `{"pending": 0, "review": 0}`.
 4. The API then held exactly 3 observations from 3 distinct raw messages for that device.
+
+### Stage 3 test results (2026-11-29)
+
+| Suite | Command | Result |
+|---|---|---|
+| .NET unit | `dotnet test api/tests/Cassini.Api.UnitTests` | 216 passed |
+| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 198 passed |
+| Web unit (Vitest) | `cd web && npm test` | 17 files, 104 tests passed |
+| Web build | `cd web && npm run build` | ok |
+| Playwright, local backend | `cd web && npx playwright test` | 11 passed (1 analysis, 3 events, 7 stage 1) |
+| Playwright, against Compose | `scripts/verify-compose.sh` step 6 | 11 passed |
+| Collector (Python 3.12, throw-away PostgreSQL 16, real Cassini.Api) | `CASSINI_API_URL_E2E=... .venv/bin/python -m pytest -q tests` | 106 passed |
+| Collector without the analyzer checkout | `SENSOR_ANALYSIS_DIR=/nonexistent ... pytest -q tests` | analyzer tests skipped with a message, the rest passed |
+| Collector image from scratch | `docker compose build --no-cache collector` | ok; a changed or missing analyzer fails the build |
+| Compose | `scripts/verify-compose.sh` | all PASS (above) |
 
 ### Stage 2 test results (2026-11-28)
 
@@ -256,6 +273,7 @@ The collector connects [cassini-client](https://github.com/Cobak171717/cassini-c
 cd collector
 uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements.txt   # or python3.12 -m venv + pip
 CASSINI_API_URL=http://localhost:8080 .venv/bin/python -m cassini_collector mock --count 20   # synthetic, no ATT_TOKEN
+.venv/bin/python -m cassini_collector replay --device demo-1 < messages.jsonl   # synthetic {"at", "value"} lines
 .venv/bin/python -m cassini_collector flush --max-wait 60   # deliver what is still queued
 .venv/bin/python -m cassini_collector review                # messages the API rejected
 ATT_DEVICE_ID=... ATT_TOKEN=... .venv/bin/python -m cassini_collector run   # live: HTTP backfill + MQTT
@@ -328,6 +346,7 @@ npm run e2e           # Playwright, see below
   - origin: source, device and asset, format, decode status (with the error if any), decoder version, platform time;
   - the measurement interval;
   - acoustic features (`—` where not available);
+  - the external analysis: analyzer version, status (`ok`, `failed` with its error code, or `stale` with the older decoder version) and the labelled features. Levels are shown as uncalibrated codes; only times (ms) and frequencies (Hz) carry units. Observations stored without an analysis show "No analysis";
   - the impulses table.
 
   An unlinked observation can be linked to an event. A 409 (already linked elsewhere) shows the conflict and re-reads the observation. The tab also has a form that creates a test event, with an optional zone (the demo zones are offered).
@@ -350,3 +369,5 @@ Tile requests are intercepted with `page.route` and answered with a local stub (
 - the proxy answers 404 for `/api/ingest/messages`;
 - create an event for the demo water zone, link a synthetic observation, open the card after a reload and see its origin, features and impulses;
 - an observation without an event is shown as "No event".
+
+`e2e/analysis.spec.ts` imports `mock_v2` through the real collector (`collector replay`: decoding, external analysis, durable queue, HTTP delivery), checks the exact analysis on the observation, links it to an event and checks the same analysis on the event card after a reload. Locally it runs `collector/.venv` against the throwaway API; against a running stack set `E2E_COLLECTOR` (for Compose: `docker compose run --rm -T --no-deps collector`), otherwise it is skipped.

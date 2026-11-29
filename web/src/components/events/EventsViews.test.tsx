@@ -29,6 +29,58 @@ describe("ObservationDetails", () => {
     expect(document.querySelector("audio")).toBeNull(); // no recordings, no player
   });
 
+  it("shows the external analysis with its version, status and labelled features", () => {
+    render(<ObservationDetails observation={observation("o1")} />);
+
+    const analysis = screen.getByRole("region", { name: "Analysis" });
+    expect(within(analysis).getByTestId("analysis-version")).toHaveTextContent("1");
+    expect(within(analysis).getByTestId("analysis-status")).toHaveTextContent("ok");
+    expect(within(analysis).getByTestId("analysis-peakContrast")).toHaveTextContent(/^170$/);
+    expect(within(analysis).getByTestId("analysis-peakPositionRatio")).toHaveTextContent(/^0\.267$/);
+    expect(within(analysis).getByTestId("analysis-widthAsymmetryMs")).toHaveTextContent(/^—$/); // unknown, not 0
+    expect(within(analysis).getByTestId("analysis-impulseCount")).toHaveTextContent(/^2$/);
+    expect(within(analysis).getByTestId("analysis-meanImpulseLevel")).toHaveTextContent(/^200$/);
+    expect(within(analysis).getByTestId("analysis-impulseTimeSpanMs")).toHaveTextContent(/^30400 ms$/);
+    expect(within(analysis).getByTestId("analysis-meanDominantFreqHz")).toHaveTextContent(/^1000 Hz$/);
+    expect(analysis).toHaveTextContent("Peak contrast (level codes)");
+    expect(analysis).toHaveTextContent("Mean dominant frequency");
+    // Levels are uncalibrated codes: units only for ms and Hz.
+    expect(analysis.textContent).not.toMatch(/dB|Pa\b/);
+  });
+
+  it("shows No analysis for observations stored before the analyzer", () => {
+    render(<ObservationDetails observation={observation("o1", { analysis: null })} />);
+
+    expect(screen.getByRole("region", { name: "Analysis" })).toHaveTextContent("No analysis");
+  });
+
+  it("shows a failed analysis apart from the decode status", () => {
+    const o = observation("o1", {
+      analysis: { analyzerVersion: 2, status: "failed", errorCode: "invalid_input", features: null,
+                  decoderVersion: "mvp-kineis-v2/1", updatedAt: "2026-11-28T10:05:01+00:00" },
+    });
+
+    render(<ObservationDetails observation={o} />);
+
+    const analysis = screen.getByRole("region", { name: "Analysis" });
+    expect(within(analysis).getByTestId("analysis-status")).toHaveTextContent("failed: invalid_input");
+    expect(within(analysis).queryByTestId("analysis-peakContrast")).toBeNull();
+    expect(screen.getByRole("region", { name: "Origin" })).toHaveTextContent("decoded");
+  });
+
+  it("marks a stale analysis computed from an older decoding", () => {
+    const o = observation("o1");
+    o.decoderVersion = "mvp-kineis-v2/2";
+    o.analysis = { ...o.analysis!, status: "stale" };
+
+    render(<ObservationDetails observation={o} />);
+
+    const analysis = screen.getByRole("region", { name: "Analysis" });
+    expect(within(analysis).getByTestId("analysis-status")).toHaveTextContent("stale");
+    expect(analysis).toHaveTextContent("older decoding (mvp-kineis-v2/1)");
+    expect(within(analysis).getByTestId("analysis-peakContrast")).toHaveTextContent("170");
+  });
+
   it("marks real packets and explains a decode error", () => {
     const o = observation("o2");
     o.rawMessage = { ...o.rawMessage, simulated: false, decodeStatus: "failed", decodeError: "bad length" };
