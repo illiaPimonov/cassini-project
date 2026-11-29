@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Cassini.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -72,25 +71,11 @@ public static class ZonesEndpoints
             {
                 o.Id, ObservedAt = o.IntervalStart, r.SourceSystem, r.Simulated,
                 ImpulseType = a == null ? null : a.ImpulseTypeName,
-                DemoPayload = r.Simulated && r.SourceSystem == "cassini-ecology-demo" ? r.RawPayload : null,
             }).ToListAsync(ct);
 
         return Results.Ok(rows.Select(row => new ZoneObservation(
-            row.Id, row.ObservedAt, DemoLabel(row.DemoPayload) ?? row.ImpulseType ?? "Acoustic",
+            row.Id, row.ObservedAt, row.ImpulseType ?? "Acoustic",
             row.SourceSystem, row.Simulated)));
-    }
-
-    private static string? DemoLabel(string? payload)
-    {
-        if (payload is null)
-            return null;
-
-        using var document = JsonDocument.Parse(payload);
-        return document.RootElement.ValueKind == JsonValueKind.Object &&
-               document.RootElement.TryGetProperty("label", out var label) &&
-               label.ValueKind == JsonValueKind.String
-            ? label.GetString()
-            : null;
     }
 
     private static async Task<IResult> CreateAsync(
