@@ -16,6 +16,7 @@ services:
     entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/seed.sql"]
     volumes:
       - ./demo/acoustic-seed.sql:/seed.sql:ro
+      - ./contracts/fixtures/mock_v2.json:/mock_v2.json:ro
     depends_on:
       migrate:
         condition: service_completed_successfully

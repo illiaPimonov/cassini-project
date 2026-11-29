@@ -74,3 +74,11 @@ test("ignores a delayed response for a previous zone and shows request errors", 
   await polygon(page, 2).click();
   await expect(observations(page).getByRole("alert")).toContainText("Тестовая ошибка");
 });
+
+test("shows saved acoustic features and analysis for the 09:50 demo observation", async ({ page }) => {
+  await page.goto("/events/d3e0e002-0000-4000-8000-000000000009");
+  const row = page.locator('.observation[data-observation-id="d3e0c002-0000-4000-8000-000000000011"]');
+  await expect(row.getByTestId("feature-peakLevel")).toHaveText("200", { timeout: 5000 });
+  await expect(row.getByTestId("analysis-status")).toHaveText("ok");
+  await expect(row.getByTestId("analysis-peakContrast")).toHaveText("170");
+});

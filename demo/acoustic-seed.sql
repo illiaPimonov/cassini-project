@@ -1,4 +1,9 @@
+-- The canonical synthetic v2 fixture contains features verified against the external analyzer.
+\set mock_v2 `cat /mock_v2.json`
 BEGIN;
+CREATE TEMP TABLE sample_payload ON COMMIT DROP AS
+SELECT :'mock_v2'::jsonb AS payload;
+
 -- Replace the three legacy map fixtures in this demo database.
 DELETE FROM zones WHERE id IN (
     'd3e0a001-0000-4000-8000-000000000001',
@@ -59,7 +64,57 @@ INSERT INTO ingest.observations
      message_at, start_time_ms, interval_start, interval_end, interval_seconds, warnings, codes, kineis,
      created_at, updated_at)
 SELECT observation_id, raw_id, event_id, 'ecology-demo-fixture-v1', 0, 'acoustic', '',
-       at, 0, at, at + interval '10 seconds', 10, '[]', '{}', '{}', at, at
+       at, 0, at, at + make_interval(secs => sample.seconds), sample.seconds, '[]', '{}', '{}', at, at
 FROM demo_sounds
-ON CONFLICT (id) DO NOTHING;
+CROSS JOIN sample_payload
+CROSS JOIN LATERAL jsonb_to_record(payload #> '{decoded,interval}') AS sample(seconds integer)
+ON CONFLICT (id) DO UPDATE
+SET interval_end = EXCLUDED.interval_end, interval_seconds = EXCLUDED.interval_seconds
+WHERE observations.decoder_version = 'ecology-demo-fixture-v1'
+  AND observations.raw_message_id = EXCLUDED.raw_message_id
+  AND observations.interval_seconds IS DISTINCT FROM EXCLUDED.interval_seconds;
+
+-- Copy the reference measurement and its precomputed features into the existing schema.
+-- The ecological label is independent of this shared acoustic example.
+INSERT INTO ingest.acoustic_details
+    (observation_id, clipping, start_level, end_level, peak_level, peak_offset_ms,
+     width_left_ms, width_right_ms, low_share, mid_share, high_share, impulse_type,
+     impulse_type_name, dual_extra_count, periodic_first_peak_offset_ms, periodic_mean_period_ms,
+     periodic_impulse_count, periodic_mean_peak_level, periodic_period_jitter,
+     periodic_mean_duration_ms, periodic_dominant_freq_hz)
+SELECT observation_id, a.*
+FROM demo_sounds
+CROSS JOIN sample_payload
+CROSS JOIN LATERAL jsonb_to_record(payload #> '{decoded,acoustic}') AS a(
+    clipping boolean, "startLevel" smallint, "endLevel" smallint, "peakLevel" smallint,
+    "peakOffsetMs" integer, "widthLeftMs" integer, "widthRightMs" integer, "lowShare" smallint,
+    "midShare" smallint, "highShare" smallint, "impulseType" smallint, "impulseTypeName" text,
+    "dualExtraCount" smallint, "periodicFirstPeakOffsetMs" integer, "periodicMeanPeriodMs" integer,
+    "periodicImpulseCount" smallint, "periodicMeanPeakLevel" smallint, "periodicPeriodJitter" smallint,
+    "periodicMeanDurationMs" integer, "periodicDominantFreqHz" double precision)
+ON CONFLICT (observation_id) DO NOTHING;
+
+INSERT INTO ingest.impulses
+    (observation_id, seq, peak_offset_ms, peak_at, peak_level, duration_ms, duration_max_ms,
+     attack_ms, decay_ms, dominant_freq_hz, low_share, mid_share, high_share)
+SELECT observation_id, i.seq, i."peakOffsetMs", at + i."peakOffsetMs" * interval '1 millisecond',
+       i."peakLevel", i."durationMs", i."durationMaxMs", i."attackMs", i."decayMs",
+       i."dominantFreqHz", i."lowShare", i."midShare", i."highShare"
+FROM demo_sounds
+CROSS JOIN sample_payload
+CROSS JOIN LATERAL jsonb_to_recordset(payload #> '{decoded,impulses}') AS i(
+    seq smallint, "peakOffsetMs" integer, "peakLevel" smallint, "durationMs" integer,
+    "durationMaxMs" integer, "attackMs" integer, "decayMs" integer, "dominantFreqHz" double precision,
+    "lowShare" smallint, "midShare" smallint, "highShare" smallint)
+ON CONFLICT (observation_id, seq) DO NOTHING;
+
+INSERT INTO ingest.observation_analysis
+    (observation_id, analyzer_version, status, features, decoder_version, updated_at)
+SELECT s.observation_id, a."analyzerVersion", a.status, a.features, o.decoder_version, s.at
+FROM demo_sounds s
+JOIN ingest.observations o ON o.id = s.observation_id
+CROSS JOIN sample_payload
+CROSS JOIN LATERAL jsonb_to_record(payload -> 'acousticAnalysis') AS a(
+    "analyzerVersion" integer, status text, features jsonb)
+ON CONFLICT (observation_id) DO NOTHING;
 COMMIT;
