@@ -96,3 +96,14 @@ test("Krkonose demo: zone on the map, its event with only its own synthetic soun
   await expect(page.locator(`path.zone-${demo!.zoneId}`)).toBeVisible();
   await expect(page.getByRole("region", { name: "Image provenance" })).toContainText(demo!.sceneIds[0]);
 });
+
+test("the first view without ?zone= fits all zones, so the Krkonose polygon is on the map", async ({ page }) => {
+  const demo = runDemo();
+  test.skip(demo === null, "set E2E_SENTINEL to run the demo of a running stack");
+
+  await page.goto("/");
+
+  await expect(page.locator(`path.zone-${demo!.zoneId}`)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Zones in view" }).getByRole("button")).not.toHaveCount(0);
+  await expect(page.locator(`[data-zone-id="${demo!.zoneId}"]`)).toBeVisible();
+});

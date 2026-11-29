@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { ZonesExplorer } from "./ZonesExplorer";
-import { ApiError, fetchZones, getZone, submitReview } from "@/lib/api";
+import { ApiError, fetchZoneExtent, fetchZones, getZone, submitReview } from "@/lib/api";
 import type { ZoneCollection } from "@/lib/types";
 import type { Bounds } from "@/lib/bbox";
 import type { ZoneMapProps } from "./ZoneMap";
@@ -25,11 +25,13 @@ vi.mock("./ZoneMapLazy", () => ({
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   fetchZones: vi.fn(),
+  fetchZoneExtent: vi.fn(),
   getZone: vi.fn(),
   submitReview: vi.fn(),
 }));
 
 const fetchMock = vi.mocked(fetchZones);
+const extentMock = vi.mocked(fetchZoneExtent);
 const getZoneMock = vi.mocked(getZone);
 const submitMock = vi.mocked(submitReview);
 
@@ -41,6 +43,8 @@ const collection = (ids: string[], truncated = false): ZoneCollection => ({
 
 beforeEach(() => {
   fetchMock.mockReset();
+  extentMock.mockReset();
+  extentMock.mockResolvedValue(null);
   getZoneMock.mockReset();
   submitMock.mockReset();
 });
@@ -160,11 +164,30 @@ describe("ZonesExplorer", () => {
     expect(await screen.findByText("Krkonose snow")).toBeInTheDocument();
   });
 
-  it("without a zone in the URL keeps the default view", async () => {
+  it("without a zone in the URL and without zones keeps the default view", async () => {
     fetchMock.mockResolvedValue(collection([]));
     render(<ZonesExplorer />);
 
+    await waitFor(() => expect(extentMock).toHaveBeenCalledWith(expect.any(AbortSignal)));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(mapProps.focus ?? null).toBeNull();
+  });
+
+  it("without a zone in the URL fits the initial view to the existing zones", async () => {
+    fetchMock.mockResolvedValue(collection([]));
+    extentMock.mockResolvedValue([[44.4, 32.5], [45.6, 36.2]]);
+
+    render(<ZonesExplorer />);
+
+    await waitFor(() => expect(mapProps.focus).toEqual([[44.4, 32.5], [45.6, 36.2]]));
+  });
+
+  it("with a zone in the URL does not fit the view to all zones", async () => {
+    fetchMock.mockResolvedValue(collection([]));
+    getZoneMock.mockResolvedValue(detail("k1"));
+    render(<ZonesExplorer focusZoneId="k1" />);
+
+    await waitFor(() => expect(mapProps.selectedId).toBe("k1"));
+    expect(extentMock).not.toHaveBeenCalled();
   });
 });

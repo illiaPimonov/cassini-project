@@ -1,3 +1,4 @@
+import { zonesBounds } from "./geometry";
 import type { BboxTuple, Decision, SortOrder, ZoneCollection, ZoneDetail, ZoneFeature, ZoneKind, ZoneStatus } from "./types";
 
 /** Browser-side prefix; the Next.js server proxies /api/* to the backend. */
@@ -68,6 +69,15 @@ export function fetchZones(query: ZoneQuery, signal?: AbortSignal): Promise<Zone
   const params = new URLSearchParams({ bbox: query.bbox, sort: query.sort });
   if (query.status) params.set("status", query.status);
   return request(`/zones?${params}`, { signal });
+}
+
+/** The whole WGS84 range, for the first view of the map. */
+export const WORLD_BBOX = "-180,-90,180,90";
+
+/** Leaflet bounds of all existing zones (first view of the map), or null when there are none. */
+export async function fetchZoneExtent(signal?: AbortSignal): Promise<[[number, number], [number, number]] | null> {
+  const all = await fetchZones({ bbox: WORLD_BBOX, sort: "newest" }, signal);
+  return zonesBounds(all.features.map((f) => f.geometry));
 }
 
 export function getZone(id: string, signal?: AbortSignal): Promise<ZoneDetail> {
