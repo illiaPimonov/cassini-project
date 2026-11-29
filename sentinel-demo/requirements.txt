@@ -1,0 +1,7 @@
+# Sentinel-2 snow change demo (Python 3.12)
+numpy==2.5.5
+rasterio==1.5.2
+shapely==2.2.0
+requests==2.34.2
+# Tests
+pytest==9.2.0
