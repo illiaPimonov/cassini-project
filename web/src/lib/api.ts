@@ -74,6 +74,18 @@ export function getZone(id: string, signal?: AbortSignal): Promise<ZoneDetail> {
   return request(`/zones/${encodeURIComponent(id)}`, { signal });
 }
 
+export interface ZoneObservation {
+  id: string;
+  observedAt: string;
+  soundType: string;
+  sourceSystem: string;
+  simulated: boolean;
+}
+
+export function getZoneObservations(id: string, signal: AbortSignal): Promise<ZoneObservation[]> {
+  return request(`/zones/${encodeURIComponent(id)}/observations`, { signal, cache: "no-store" });
+}
+
 export interface NewZone {
   bbox: BboxTuple;
   kind: ZoneKind;

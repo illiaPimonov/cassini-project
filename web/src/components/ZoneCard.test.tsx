@@ -1,12 +1,13 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ZoneCard } from "./ZoneCard";
-import { ApiError, VersionConflictError, getZone, submitReview } from "@/lib/api";
+import { ApiError, VersionConflictError, getZone, getZoneObservations, submitReview } from "@/lib/api";
 import { detail } from "@/test/fixtures";
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   getZone: vi.fn(),
+  getZoneObservations: vi.fn(),
   submitReview: vi.fn(),
 }));
 
@@ -15,6 +16,7 @@ const submitMock = vi.mocked(submitReview);
 
 beforeEach(() => {
   getZoneMock.mockReset();
+  vi.mocked(getZoneObservations).mockResolvedValue([]);
   submitMock.mockReset();
 });
 
@@ -105,4 +107,22 @@ describe("ZoneCard", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Zone z1 not found.");
   });
+});
+
+it("keeps the current zone when a previous request resolves late", async () => {
+  let resolveOld!: (zone: ReturnType<typeof detail>) => void;
+  getZoneMock.mockImplementation((id) =>
+    id === "z1"
+      ? new Promise((resolve) => { resolveOld = resolve; })
+      : Promise.resolve(detail(id, { hypothesis: "Current zone" })),
+  );
+  const callbacks = { onChanged: vi.fn(), onClose: vi.fn() };
+  const { rerender } = render(<ZoneCard zoneId="z1" {...callbacks} />);
+  rerender(<ZoneCard zoneId="z2" {...callbacks} />);
+  await screen.findByText("Current zone");
+
+  await act(async () => resolveOld(detail("z1", { hypothesis: "Previous zone" })));
+
+  expect(screen.getByText("Current zone")).toBeInTheDocument();
+  expect(screen.queryByText("Previous zone")).not.toBeInTheDocument();
 });
