@@ -2,6 +2,13 @@
 
 import { useState, type FormEvent } from "react";
 import type { NewEvent } from "@/lib/eventsApi";
+import { CalendarPlus, Loader2, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { ErrorAlert } from "../Feedback";
+import { Field } from "../Field";
 
 interface Props {
   zones: { id: string; label: string }[];
@@ -36,39 +43,37 @@ export function CreateEventForm({ zones, onCreate }: Props) {
   }
 
   return (
-    <form className="card create-event" onSubmit={submit} aria-label="New test event">
-      <h2>New test event</h2>
-      <label>
-        Title
-        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
-      </label>
-      <label>
-        Occurred at (UTC)
-        <input type="datetime-local" value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} />
-      </label>
-      <label>
-        Zone
-        <select value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
-          <option value="">No zone</option>
-          {zones.map((z) => (
-            <option key={z.id} value={z.id}>
-              {z.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Note
-        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
-      </label>
-      <button type="submit" disabled={busy}>
-        Create event
-      </button>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-    </form>
+    <Card asChild className="create-event gap-3 p-4">
+      <form onSubmit={submit} aria-label="New test event">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          <CalendarPlus aria-hidden="true" className="size-4 text-primary" />
+          New test event
+        </h2>
+        <Field label="Title">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+        </Field>
+        <Field label="Occurred at (UTC)">
+          <Input type="datetime-local" value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} />
+        </Field>
+        <Field label="Zone">
+          <NativeSelect className="w-full" value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
+            <NativeSelectOption value="">No zone</NativeSelectOption>
+            {zones.map((z) => (
+              <NativeSelectOption key={z.id} value={z.id}>
+                {z.label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Note">
+          <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
+        </Field>
+        <Button type="submit" disabled={busy} className="w-full">
+          {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Plus aria-hidden="true" />}
+          Create event
+        </Button>
+        {error && <ErrorAlert>{error}</ErrorAlert>}
+      </form>
+    </Card>
   );
 }

@@ -1,4 +1,9 @@
 import { formatUtc } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { sectionTitle } from "../Field";
+import { StatusBadge } from "../StatusBadge";
 import {
   provenanceLabel,
   type AcousticFeatures,
@@ -9,6 +14,9 @@ import {
 } from "@/lib/eventsApi";
 
 const NA = "—";
+
+const panel = "min-w-0 rounded-lg border border-border bg-background/30 p-3";
+const DL = "grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm [&_dt]:text-muted-foreground [&_dd]:min-w-0 [&_dd]:break-words";
 const show = (v: number | boolean | string | null | undefined, unit = "") =>
   v === null || v === undefined ? NA : `${typeof v === "boolean" ? (v ? "yes" : "no") : v}${unit}`;
 
@@ -49,37 +57,39 @@ const round = (v: number | null) => (v === null ? null : Number(v.toFixed(3)));
 
 function AnalysisSection({ analysis: a, decoderVersion }: { analysis: ObservationAnalysis | null; decoderVersion: string }) {
   return (
-    <section aria-label="Analysis">
-      <h3>Analysis</h3>
+    <section aria-label="Analysis" className={panel}>
+      <h3 className={sectionTitle}>Analysis</h3>
       {a === null ? (
-        <p className="muted">No analysis</p>
+        <p className="text-sm text-muted-foreground italic">No analysis</p>
       ) : (
-        <>
-          <dl>
+        <div className="space-y-3">
+          <dl className={DL}>
             <dt>Analyzer version</dt>
-            <dd data-testid="analysis-version">{a.analyzerVersion}</dd>
+            <dd data-testid="analysis-version" className="font-mono text-xs">{a.analyzerVersion}</dd>
             <dt>Status</dt>
-            <dd data-testid="analysis-status">
-              {a.status}
-              {a.status === "failed" && a.errorCode ? `: ${a.errorCode}` : ""}
+            <dd>
+              <StatusBadge status={a.status} data-testid="analysis-status">
+                {a.status}
+                {a.status === "failed" && a.errorCode ? `: ${a.errorCode}` : ""}
+              </StatusBadge>
             </dd>
           </dl>
           {a.status === "stale" && (
-            <p className="muted">
+            <p className="rounded-md border border-amber-400/30 bg-amber-400/10 px-2.5 py-2 text-xs text-amber-200">
               Computed from an older decoding ({a.decoderVersion}); the current decoding is {decoderVersion}.
             </p>
           )}
           {a.features && (
-            <dl>
+            <dl className={DL}>
               {ANALYSIS_FEATURES.map((f) => (
-                <div key={f.key} className="dl-row">
+                <div key={f.key} className="dl-row contents">
                   <dt>{f.label}</dt>
-                  <dd data-testid={`analysis-${f.key}`}>{show(round(a.features![f.key]), f.unit)}</dd>
+                  <dd data-testid={`analysis-${f.key}`} className="tabular-nums">{show(round(a.features![f.key]), f.unit)}</dd>
                 </div>
               ))}
             </dl>
           )}
-        </>
+        </div>
       )}
     </section>
   );
@@ -93,101 +103,115 @@ function duration(i: Impulse) {
 
 export function ProvenanceBadge({ simulated }: { simulated: boolean }) {
   const label = provenanceLabel(simulated);
-  return <span className={`badge badge-${label}`}>{label}</span>;
+  return (
+    <Badge
+      variant="outline"
+      className={cn(
+        `badge badge-${label}`,
+        simulated ? "border-violet-400/30 bg-violet-400/10 text-violet-300" : "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
+      )}
+    >
+      {label}
+    </Badge>
+  );
 }
 
 export function ObservationDetails({ observation: o }: { observation: ObservationDetail }) {
   const raw = o.rawMessage;
   return (
-    <div className="observation" data-observation-id={o.id}>
-      <section aria-label="Origin">
-        <h3>
-          Origin <ProvenanceBadge simulated={raw.simulated} />
-        </h3>
-        <dl>
-          <dt>Source</dt>
-          <dd>{raw.sourceSystem}</dd>
-          <dt>Device / asset</dt>
-          <dd>
-            {raw.deviceExternalId} / {raw.asset}
-          </dd>
-          <dt>Format</dt>
-          <dd>{raw.payloadFormat}</dd>
-          <dt>Decode status</dt>
-          <dd>
-            {raw.decodeStatus}
-            {raw.decodeError ? `: ${raw.decodeError}` : ""}
-          </dd>
-          <dt>Decoder</dt>
-          <dd>{raw.decoderVersion ?? NA}</dd>
-          <dt>Platform time</dt>
-          <dd>{formatUtc(raw.platformAt)}</dd>
-          <dt>Raw message</dt>
-          <dd className="mono">{raw.id}</dd>
-        </dl>
-      </section>
-
-      <section aria-label="Measurement">
-        <h3>Measurement</h3>
-        <dl>
-          <dt>Sensor</dt>
-          <dd>{o.sensorTypeName}</dd>
-          <dt>Interval</dt>
-          <dd data-testid="interval">
-            {formatUtc(o.interval.startAt)} – {formatUtc(o.interval.endAt)} ({o.interval.seconds} s)
-          </dd>
-          {o.warnings.length > 0 && (
-            <>
-              <dt>Warnings</dt>
-              <dd>{o.warnings.join("; ")}</dd>
-            </>
-          )}
-        </dl>
-      </section>
-
-      <section aria-label="Acoustic features">
-        <h3>Acoustic features</h3>
-        {o.acoustic ? (
-          <dl>
-            {FEATURES.map((f) => (
-              <div key={f.key} className="dl-row">
-                <dt>{f.label}</dt>
-                <dd data-testid={`feature-${f.key}`}>{show(o.acoustic![f.key], f.unit)}</dd>
-              </div>
-            ))}
+    <div className="observation @container space-y-3" data-observation-id={o.id}>
+      <div className="grid gap-3 @2xl:grid-cols-2">
+        <section aria-label="Origin" className={panel}>
+          <h3 className={cn(sectionTitle, "flex items-center gap-2 [&_[data-slot=badge]]:tracking-normal [&_[data-slot=badge]]:normal-case")}>
+            Origin <ProvenanceBadge simulated={raw.simulated} />
+          </h3>
+          <dl className={DL}>
+            <dt>Source</dt>
+            <dd>{raw.sourceSystem}</dd>
+            <dt>Device / asset</dt>
+            <dd>
+              {raw.deviceExternalId} / {raw.asset}
+            </dd>
+            <dt>Format</dt>
+            <dd>{raw.payloadFormat}</dd>
+            <dt>Decode status</dt>
+            <dd>
+              {raw.decodeStatus}
+              {raw.decodeError ? `: ${raw.decodeError}` : ""}
+            </dd>
+            <dt>Decoder</dt>
+            <dd className="font-mono text-xs">{raw.decoderVersion ?? NA}</dd>
+            <dt>Platform time</dt>
+            <dd className="tabular-nums">{formatUtc(raw.platformAt)}</dd>
+            <dt>Raw message</dt>
+            <dd className="mono font-mono text-xs break-all text-primary/90">{raw.id}</dd>
           </dl>
-        ) : (
-          <p className="muted">No acoustic features in this payload.</p>
-        )}
-      </section>
+        </section>
 
-      <AnalysisSection analysis={o.analysis ?? null} decoderVersion={o.decoderVersion} />
+        <section aria-label="Measurement" className={panel}>
+          <h3 className={sectionTitle}>Measurement</h3>
+          <dl className={DL}>
+            <dt>Sensor</dt>
+            <dd>{o.sensorTypeName}</dd>
+            <dt>Interval</dt>
+            <dd data-testid="interval" className="tabular-nums">
+              {formatUtc(o.interval.startAt)} – {formatUtc(o.interval.endAt)} ({o.interval.seconds} s)
+            </dd>
+            {o.warnings.length > 0 && (
+              <>
+                <dt>Warnings</dt>
+                <dd className="text-amber-300">{o.warnings.join("; ")}</dd>
+              </>
+            )}
+          </dl>
+        </section>
+
+        <section aria-label="Acoustic features" className={panel}>
+          <h3 className={sectionTitle}>Acoustic features</h3>
+          {o.acoustic ? (
+            <dl className={DL}>
+              {FEATURES.map((f) => (
+                <div key={f.key} className="dl-row contents">
+                  <dt>{f.label}</dt>
+                  <dd data-testid={`feature-${f.key}`} className="tabular-nums">{show(o.acoustic![f.key], f.unit)}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="text-sm text-muted-foreground italic">No acoustic features in this payload.</p>
+          )}
+        </section>
+
+        <AnalysisSection analysis={o.analysis ?? null} decoderVersion={o.decoderVersion} />
+      </div>
 
       {o.impulses.length > 0 && (
-        <table aria-label="Impulses" className="impulses">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Peak offset, ms</th>
-              <th>Peak time</th>
-              <th>Peak level (code)</th>
-              <th>Duration</th>
-              <th>Dominant frequency</th>
-            </tr>
-          </thead>
-          <tbody>
-            {o.impulses.map((i) => (
-              <tr key={i.seq}>
-                <td>{i.seq}</td>
-                <td>{i.peakOffsetMs}</td>
-                <td>{new Date(i.peakAt).toISOString().slice(11, 23)}</td>
-                <td>{i.peakLevel}</td>
-                <td>{duration(i)}</td>
-                <td>{show(i.dominantFreqHz, " Hz")}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className={cn(panel, "p-0")}>
+          <Table aria-label="Impulses" className="impulses tabular-nums">
+            <TableHeader className="bg-muted/40">
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="text-right">#</TableHead>
+                <TableHead className="text-right">Peak offset, ms</TableHead>
+                <TableHead className="text-right">Peak time</TableHead>
+                <TableHead className="text-right">Peak level (code)</TableHead>
+                <TableHead className="text-right">Duration</TableHead>
+                <TableHead className="text-right">Dominant frequency</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {o.impulses.map((i) => (
+                <TableRow key={i.seq}>
+                  <TableCell className="text-right text-muted-foreground">{i.seq}</TableCell>
+                  <TableCell className="text-right">{i.peakOffsetMs}</TableCell>
+                  <TableCell className="text-right font-mono text-xs">{new Date(i.peakAt).toISOString().slice(11, 23)}</TableCell>
+                  <TableCell className="text-right">{i.peakLevel}</TableCell>
+                  <TableCell className="text-right">{duration(i)}</TableCell>
+                  <TableCell className="text-right">{show(i.dominantFreqHz, " Hz")}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
     </div>
   );

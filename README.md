@@ -411,6 +411,7 @@ npx playwright install chromium
 npm run e2e           # Playwright, see below
 ```
 
+- **Design.** Dark theme on Tailwind CSS v4 and shadcn/ui (Radix primitives, `src/components/ui/`), lucide-react icons. Geist and Geist Mono (Latin and Cyrillic) come from the `geist` npm package through `next/font/local`, so `npm run build` and the Docker build need no access to Google Fonts. The design was ported from the separate frontend repository `Cobak171717/cassini-project-frontend` (commit `d969d54`); logic, API calls and tests are unchanged.
 - The browser calls `/api/*`; the Next.js route `app/api/[...path]` forwards it to `API_URL` (default `http://api:8080`). The URL is read at request time, so one image works in any environment.
 - Leaflet map of Ukraine with the zone layer, a zone card (hypothesis, status, version, review history, decision form), status filter and sort, and rectangle drawing (click two opposite corners) to create a zone. Save errors are shown in the card or form; a 409 shows the conflict and reloads the card.
 - When the map moves, the previous zone request is aborted with `AbortController`, and a late response is discarded so it never replaces the current layer.

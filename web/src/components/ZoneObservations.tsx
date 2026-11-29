@@ -5,6 +5,10 @@ import { getZoneObservations, type ZoneObservation } from "@/lib/api";
 import { getObservation, type ObservationDetail } from "@/lib/eventsApi";
 import { formatUtc } from "@/lib/format";
 import { ObservationDetails } from "./events/ObservationDetails";
+import { AudioLines } from "lucide-react";
+import { EmptyState, ErrorAlert, SkeletonLines } from "./Feedback";
+import { sectionTitle } from "./Field";
+import { DemoBadge } from "./StatusBadge";
 
 type ObservationState =
   | { status: "loading" }
@@ -30,9 +34,14 @@ function SelectedObservation({ id }: { id: string }) {
   }, [id]);
 
   return (
-    <section aria-label="Подробности наблюдения" className="zone-observation-details">
-      {!observation && !error && <p role="status">Загрузка подробностей…</p>}
-      {error && <p role="alert" className="error">Не удалось загрузить подробности. {error}</p>}
+    <section aria-label="Подробности наблюдения" className="zone-observation-details mt-3 overflow-x-auto rounded-lg border border-border bg-background/40 p-3">
+      {!observation && !error && (
+        <div className="space-y-2">
+          <p role="status" className="text-xs text-muted-foreground">Загрузка подробностей…</p>
+          <SkeletonLines lines={4} />
+        </div>
+      )}
+      {error && <ErrorAlert>Не удалось загрузить подробности. {error}</ErrorAlert>}
       {observation && <ObservationDetails observation={observation} />}
     </section>
   );
@@ -61,20 +70,31 @@ export function ZoneObservations({ zoneId }: { zoneId: string }) {
   }, [zoneId]);
 
   return (
-    <section aria-label="Звуковые наблюдения">
-      <h3>Звуковые наблюдения</h3>
-      {state.status === "loading" && <p role="status">Загрузка наблюдений…</p>}
-      {state.status === "error" && <p role="alert" className="error">Не удалось загрузить наблюдения. {state.message}</p>}
+    <section aria-label="Звуковые наблюдения" className="space-y-2">
+      <h3 className={sectionTitle}>Звуковые наблюдения</h3>
+      {state.status === "loading" && (
+        <div className="space-y-2">
+          <p role="status" className="text-xs text-muted-foreground">Загрузка наблюдений…</p>
+          <SkeletonLines lines={2} />
+        </div>
+      )}
+      {state.status === "error" && <ErrorAlert>Не удалось загрузить наблюдения. {state.message}</ErrorAlert>}
       {state.status === "loaded" && (
-        state.rows.length === 0 ? <p className="muted">Нет звуковых наблюдений.</p> : (
-          <ul className="observation-list">
+        state.rows.length === 0 ? <EmptyState icon={<AudioLines />}>Нет звуковых наблюдений.</EmptyState> : (
+          <ul className="observation-list space-y-1.5">
             {state.rows.map((row) => (
               <li key={row.id}>
-                <button type="button" aria-pressed={activeId === row.id} onClick={() => setSelectedId(row.id)}>
-                  <strong>{row.soundType}</strong>
-                  {row.simulated && <span className="badge">Симуляция</span>}
-                  <span className="observation-meta muted">
-                    <time dateTime={row.observedAt}>{formatUtc(row.observedAt)}</time> · {row.sourceSystem}
+                <button
+                  type="button"
+                  aria-pressed={activeId === row.id}
+                  onClick={() => setSelectedId(row.id)}
+                  className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted/30 px-3 py-2 text-left text-sm ring-1 ring-border transition-colors outline-none hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-primary/10 aria-pressed:ring-primary/50"
+                >
+                  <AudioLines aria-hidden="true" className="size-4 text-primary" />
+                  <strong className="font-medium">{row.soundType}</strong>
+                  {row.simulated && <DemoBadge>Симуляция</DemoBadge>}
+                  <span className="observation-meta basis-full text-xs text-muted-foreground">
+                    <time dateTime={row.observedAt} className="tabular-nums">{formatUtc(row.observedAt)}</time> · {row.sourceSystem}
                   </span>
                 </button>
               </li>

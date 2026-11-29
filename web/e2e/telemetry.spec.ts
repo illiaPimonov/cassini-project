@@ -39,9 +39,8 @@ async function expectSameWindow(page: Page, from: string, to: string, count: num
 test("chart, table and aggregates use the same time window", async ({ page, request }) => {
   const sessionId = await seedSession(request);
 
-  await page.goto("/");
-  await page.getByRole("link", { name: "Telemetry" }).click();
-  await expect(page).toHaveURL(/\/telemetry$/);
+  // The tab is hidden from the navigation; the page is opened by URL.
+  await page.goto("/telemetry");
   await page.getByLabel("Session").selectOption(sessionId);
 
   // Default window: the whole session.
