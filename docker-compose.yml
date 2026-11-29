@@ -99,6 +99,8 @@ services:
       context: ${CASSINI_CLIENT_DIR:-../cassini-client}
       additional_contexts:
         collector: ./collector
+        # External acoustic analyzer checkout; only its features module is copied, nothing is installed.
+        analyzer: ${SENSOR_ANALYSIS_DIR:-../sensor-analysis}
       dockerfile_inline: |
         # syntax=docker/dockerfile:1
         FROM python:3.12-slim
@@ -108,6 +110,9 @@ services:
         RUN pip install --no-cache-dir -r client/requirements.txt
         COPY *.py *.json client/
         COPY --from=collector cassini_collector cassini_collector
+        ENV SENSOR_ANALYSIS_DIR=/app/analyzer
+        COPY --from=analyzer src/*/processing/features.py analyzer/src/external/processing/features.py
+        RUN python -m cassini_collector.analysis --check
         RUN useradd --uid 10001 collector && mkdir /data && chown collector /data
         USER collector
         ENTRYPOINT ["python", "-m", "cassini_collector"]

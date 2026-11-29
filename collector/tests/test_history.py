@@ -95,6 +95,16 @@ def test_repeated_import_duplicates_nothing_and_leaves_the_source_unchanged(sour
     assert fingerprint(source_schema) == before
 
 
+def test_history_import_goes_through_the_same_analysis(source_schema, fake_api, tmp_path, external_features):
+    run_import(source_schema, fake_api.url, tmp_path)
+
+    sent = list(fake_api.stored.values())
+    analysed = [m for m in sent if "acousticAnalysis" in m]
+    assert analysed and all(m["acousticAnalysis"]["status"] == "ok" for m in analysed)
+    assert all("decoded" in m and m["decoded"]["sensorType"] == 0 for m in analysed)
+    assert not any("acousticAnalysis" in m for m in sent if "decoded" not in m)  # demo_sketch, decode errors
+
+
 def test_source_connection_is_read_only(source_schema):
     with history.connect_source() as c:
         with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):

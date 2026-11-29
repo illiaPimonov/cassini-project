@@ -28,7 +28,7 @@ Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF C
 
 ### Collector service
 
-- **Build.** `collector` is built with the cassini-client checkout as its build context (`CASSINI_CLIENT_DIR`, default `../cassini-client`). The `collector/` package of this repository is added through `additional_contexts`, and the upstream files are copied unchanged.
+- **Build.** `collector` is built with the cassini-client checkout as its build context (`CASSINI_CLIENT_DIR`, default `../cassini-client`). The `collector/` package of this repository is added through `additional_contexts`, and the upstream files are copied unchanged. The external acoustic analyzer (`SENSOR_ANALYSIS_DIR`, default `../sensor-analysis`) is a second additional context: only its features module is copied, and the build fails if it is missing or its hash differs from the pinned one.
 - **Mock mode (default).** It runs `mock --count 20 --seed 1 --start 2026-11-28T00:00:00Z --max-wait 600`. The 20 synthetic packets have deterministic keys. Delivery is retried while the API is unavailable, and the service exits when the queue is empty. No AllThingsTalk token is needed.
 - **Live mode.** Set `COLLECTOR_ARGS=run`, `COLLECTOR_RESTART=unless-stopped`, `ATT_DEVICE_ID` and `ATT_TOKEN` in `.env`. Only the `collector` service receives `ATT_TOKEN`.
 - **Queue.** The durable queue lives in the `collector-data` volume, so messages that were not delivered survive a restart.
@@ -246,7 +246,7 @@ The collector connects [cassini-client](https://github.com/Cobak171717/cassini-c
 ~/cassini-client    git clone https://github.com/Cobak171717/cassini-client  (read-only for the collector)
 ```
 
-`CASSINI_CLIENT_DIR` overrides the checkout path; the default is `../cassini-client`.
+`CASSINI_CLIENT_DIR` overrides the checkout path; the default is `../cassini-client`. The external acoustic analyzer is another local checkout, `SENSOR_ANALYSIS_DIR` (default `../sensor-analysis`). Without it the analyzer tests are skipped with a message and all other tests run.
 
 ```sh
 cd collector
@@ -262,6 +262,8 @@ ATT_DEVICE_ID=... ATT_TOKEN=... .venv/bin/python -m cassini_collector run   # li
 - **Queue.** The queue is a SQLite file (`COLLECTOR_QUEUE`, default `data/outbox.sqlite3`, WAL, `synchronous=FULL`). A message is deleted only after a 2xx. Network errors, 5xx, 408 and 429 are retried with exponential backoff (`COLLECTOR_BASE_DELAY_S` × 2^attempts, capped at `COLLECTOR_MAX_DELAY_S`, with jitter). 400, 409 and other 4xx move to the `review` table and are not retried. Restarting the collector resumes from the same file.
 - **Mock mode.** Mock messages are synthetic (`simulated: true`, `sourceSystem: cassini-mock`) and deterministic: the same `--seed`, `--start` and `--step` give the same keys, so repeating the import creates no duplicates. Mock mode needs no `ATT_TOKEN`; live modes still exit without one. Real messages use `sourceSystem: allthingstalk:<ATT_API_HOST>`.
 - **Decoder version.** `contract.DECODER_VERSION` names the decoding of the pinned upstream `decoder.py`. A test checks the file's hash, so a change upstream fails the test until the version is bumped. The API reprocesses stored messages when the version changes.
+- **Acoustic analysis.** After a successful decoding of an acoustic payload and before the message is queued, `cassini_collector.analysis` calls the external analyzer and adds `acousticAnalysis` (see the contract above). The analyzer is a separate local checkout (`SENSOR_ANALYSIS_DIR`, default `../sensor-analysis`); only its `src/<package>/processing/features.py` is loaded, from its file, and nothing is installed or copied into this repository. Each message is analysed once: a redelivery resends the queued body. An analyzer exception gives `status: failed` with `errorCode` `invalid_input` (input rejected), `analyzer_error` (any other exception) or `unexpected_output`; the raw payload and `decoded` are still sent and the decode status does not change. `demo_sketch`, decode errors and other sensor types get no analysis. Without the checkout the collector logs a warning and sends messages without the field. Queue bodies are serialized with `allow_nan=False`.
+- **Analyzer version.** `analysis.ANALYZER_VERSION` is an integer naming the results of the pinned features module; a test and the image build (`python -m cassini_collector.analysis --check`) compare the module's SHA-256 prefix with `ANALYZER_SHA256_PREFIX`. Bump the version when the module changes.
 - **Exit codes.** `mock`, `flush` and `backfill` exit with 0 when the queue is empty and 2 when messages are still pending after `--max-wait`.
 
 ### History import

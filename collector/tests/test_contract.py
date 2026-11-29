@@ -59,8 +59,10 @@ def test_decoder_output_serializes_to_schema_valid_fixture(validator, name):
     text = json.dumps(message)  # must be plain JSON, no datetimes or bytes
     assert errors(validator, json.loads(text)) == []
     expected = load(f"fixtures/{name}.json")
-    expected.pop("acousticAnalysis", None)  # not sent by the collector until the analysis adapter is wired in
-    assert json.loads(text) == expected
+    expected.pop("acousticAnalysis", None)  # decoder part only; test_analysis compares the analysed message
+    sent = json.loads(text)
+    sent.pop("acousticAnalysis", None)
+    assert sent == expected
 
 
 def test_mock_v2_keeps_features_impulses_and_nulls():

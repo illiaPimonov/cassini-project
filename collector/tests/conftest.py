@@ -1,6 +1,4 @@
-import importlib.util
 import json
-import os
 import socket
 import sys
 import threading
@@ -12,8 +10,6 @@ import pytest
 COLLECTOR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(COLLECTOR))
 CONTRACTS = COLLECTOR.parent / "contracts"
-# External acoustic analyzer checkout, never copied into this repository.
-ANALYZER_DIR = Path(os.getenv("SENSOR_ANALYSIS_DIR") or COLLECTOR.parents[1] / "sensor-analysis").resolve()
 
 
 def free_port() -> int:
@@ -78,16 +74,14 @@ class FakeIngestApi:
 
 @pytest.fixture(scope="session")
 def external_features():
-    """extract_features of the external analyzer, or an explicit skip when its checkout is missing.
+    """extract_features of the external analyzer, or an explicit skip when its checkout is missing."""
+    from cassini_collector import analysis
 
-    The module is loaded from its file (src/<package>/processing/features.py) and is never installed."""
-    found = sorted(ANALYZER_DIR.glob("src/*/processing/features.py"))
-    if len(found) != 1:
-        pytest.skip(f"external analyzer not found at {ANALYZER_DIR} (set SENSOR_ANALYSIS_DIR): analyzer tests skipped")
-    spec = importlib.util.spec_from_file_location("external_analyzer_features", found[0])
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.extract_features
+    extract = analysis.load_extractor()
+    if extract is None:
+        pytest.skip(f"external analyzer not found at {analysis.ANALYZER_DIR} (set SENSOR_ANALYSIS_DIR): "
+                    "analyzer tests skipped")
+    return extract
 
 
 @pytest.fixture
