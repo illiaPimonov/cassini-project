@@ -13,3 +13,6 @@ next-env.d.ts
 __pycache__/
 .pytest_cache/
 collector/data/
+
+# Local database backups
+/backup-*.sql

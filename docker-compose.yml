@@ -1,8 +1,9 @@
 # CASSINI demo stack: cassini-project + cassini-client.
-#   docker compose up                              -> map on http://localhost:3000, collector sends mock packets
+#   docker compose up                              -> map on http://localhost:3000; writes no data
+#   docker compose --profile sentinel up sentinel-demo -> the ten Crimea scenarios (zones, incidents, sound)
 #   docker compose --profile demo up generator     -> one synthetic day of humidity readings
-#   docker compose up collector                    -> repeat the mock import (same keys, no duplicates)
-# Start order: db healthy -> migrate (exits 0) -> api ready -> web and collector. Only web is published,
+#   COLLECTOR_ARGS=run docker compose --profile collector up collector -> live collector (needs ATT_TOKEN)
+# Start order: db healthy -> migrate (exits 0) -> api ready -> web. Only web is published,
 # on localhost:3000; /ingest is reachable only inside the Compose network (the web proxy does not forward it).
 # The collector is built from the cassini-client checkout (CASSINI_CLIENT_DIR, default ../cassini-client).
 name: cassini
@@ -116,9 +117,11 @@ services:
         RUN useradd --uid 10001 collector && mkdir /data && chown collector /data
         USER collector
         ENTRYPOINT ["python", "-m", "cassini_collector"]
-    # Default: deterministic mock import, retried while the API is unavailable (up to 10 min), then exit.
+    # Not part of plain `docker compose up` (profile collector). The default command only delivers what is already
+    # queued and never generates packets; the sentinel demo sends its own packets.
     # Live: COLLECTOR_ARGS=run COLLECTOR_RESTART=unless-stopped ATT_DEVICE_ID=... ATT_TOKEN=... in .env
-    command: ${COLLECTOR_ARGS:-mock --count 20 --seed 1 --start 2026-11-28T00:00:00Z --max-wait 600}
+    profiles: ["collector"]
+    command: ${COLLECTOR_ARGS:-flush --max-wait 600}
     environment:
       CASSINI_API_URL: http://api:8080
       COLLECTOR_QUEUE: /data/outbox.sqlite3

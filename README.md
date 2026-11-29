@@ -18,19 +18,21 @@ Both projects are checked out side by side:
 ```
 
 ```bash
-cp .env.example .env                          # set your own POSTGRES_PASSWORD
-docker compose up                             # map on http://localhost:3000; the collector sends 20 mock packets
-docker compose --profile demo up generator    # one synthetic day of humidity readings
-docker compose up collector                   # repeat the mock import: same keys, no duplicates
+cp .env.example .env                                  # set your own POSTGRES_PASSWORD
+docker compose up                                     # map on http://localhost:3000; writes no data
+docker compose --profile sentinel up sentinel-demo    # the ten Crimea scenarios (zones, incidents, sound)
+docker compose --profile demo up generator            # optional: one synthetic day of humidity readings
 ```
 
-Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF Core migrations once and exits) -> `api` (ready when `/health/ready` passes) -> `web` and `collector`. Only `web` is published, on `localhost:3000` (127.0.0.1 and ::1); `api` and `db` are reachable only inside the Compose network. Data lives in the `pgdata` volume and survives `docker compose down && docker compose up` (do not pass `-v`).
+Services and start order: `db` (PostGIS, healthcheck) -> `migrate` (applies EF Core migrations once and exits) -> `api` (ready when `/health/ready` passes) -> `web`. Only `web` is published, on `localhost:3000` (127.0.0.1 and ::1); `api` and `db` are reachable only inside the Compose network. Data lives in the `pgdata` volume and survives `docker compose down && docker compose up` (do not pass `-v`).
+
+Plain `docker compose up` adds no data: the collector is not started (profile `collector`) and the generator only runs in profile `demo`. The demo data comes from `sentinel-demo`, which sends its own sound packets through the collector code. On a fresh volume the stage 1 migrations still seed the three `[DEMO]` zones in Ukraine and the demo humidity device.
 
 ### Collector service
 
 - **Build.** `collector` is built with the cassini-client checkout as its build context (`CASSINI_CLIENT_DIR`, default `../cassini-client`). The `collector/` package of this repository is added through `additional_contexts`, and the upstream files are copied unchanged. The external acoustic analyzer (`SENSOR_ANALYSIS_DIR`, default `../sensor-analysis`) is a second additional context: only its features module is copied, and the build fails if it is missing or its hash differs from the pinned one.
-- **Mock mode (default).** It runs `mock --count 20 --seed 1 --start 2026-11-28T00:00:00Z --max-wait 600`. The 20 synthetic packets have deterministic keys. Delivery is retried while the API is unavailable, and the service exits when the queue is empty. No AllThingsTalk token is needed.
-- **Live mode.** Set `COLLECTOR_ARGS=run`, `COLLECTOR_RESTART=unless-stopped`, `ATT_DEVICE_ID` and `ATT_TOKEN` in `.env`. Only the `collector` service receives `ATT_TOKEN`.
+- **Not started by default.** The service is in profile `collector`. Its default command, `flush --max-wait 600`, only delivers what is already in the queue; there is no default mock import.
+- **Live mode.** Set `COLLECTOR_ARGS=run`, `COLLECTOR_RESTART=unless-stopped`, `ATT_DEVICE_ID` and `ATT_TOKEN` in `.env`, then `docker compose --profile collector up -d collector`. Only the `collector` service receives `ATT_TOKEN`.
 - **Queue.** The durable queue lives in the `collector-data` volume, so messages that were not delivered survive a restart.
 - **Write route.** `POST /ingest/messages` is reachable only inside the Compose network: `api` is not published, and the web proxy answers 404 for `/api/ingest/*`.
 
@@ -46,38 +48,13 @@ cd generator && npm test     # node:test, no dependencies
 
 ### Verifying the stack
 
-`scripts/verify-compose.sh` checks the Compose acceptance criteria end to end. It never removes the volume. The checks are:
-- start order and published ports;
-- three demo zones;
-- the generator run twice (288 readings, no duplicates);
-- a decision surviving `docker compose down && docker compose up`;
-- the collector: 20 synthetic observations, a repeated import with no duplicates, `/api/ingest` closed, `ATT_TOKEN` only in `collector`, an event link surviving `down && up`;
-- the external acoustic analysis: the collector image has the pinned analyzer, `mock_v2` is replayed through the Compose collector, `GET /observations/{id}` returns exactly the fixture's analysis, the observation is linked to an event, and after `down && up` the event still holds it with the same analysis; a repeated replay changes nothing;
-- the full Playwright suite against `http://localhost:3000`, with `E2E_COLLECTOR="docker compose run --rm -T --no-deps collector"` so the analysis scenario imports through the Compose collector.
+No test writes to the demo stack. `scripts/verify-compose.sh` only reads (and restarts the stack once with `down && up`, without `-v`):
+- start order, only `db`, `api` and `web` running, only `web` published;
+- `/api/ingest` closed through the proxy, `ATT_TOKEN` only in `collector`;
+- exactly the ten Crimea zones and ten incidents (one per zone, `Incident <8 hex>`), every observation linked to one of them, the scenario note, synthetic observations, all 20 previews served;
+- the same zones, incidents and observations after `docker compose down && docker compose up`.
 
-Real output of the last run (2026-11-29, macOS arm64, Docker Desktop):
-
-```
-PASS stack is up; migrate exited 0; api and web are healthy
-PASS only web is published, on localhost:3000 (127.0.0.1 and ::1)
-PASS map page renders and the API returns 3 demo zones in Ukraine
-Session closed at 2026-03-02T00:00:00Z. Total: 288 readings, 0 accepted, 288 duplicates.
-PASS 288 readings, 5-minute steps, sequences 1..288; the re-run added nothing
-PASS decision 'confirmed' (version 10) survived down && up
-PASS docker compose up delivered 20 synthetic observations through the collector
-PASS repeated import: queue empty, nothing rejected, still 20 observations
-PASS /ingest is not reachable from outside (proxy 404, api unpublished); ATT_TOKEN only reaches collector
-PASS event link survived down && up; collector re-run after restart added nothing
-PASS mock_v2 via collector: analysis v1 ok on observation and event card, kept after down && up and a repeat
-  11 passed (9.7s)
-PASS full e2e passed against docker compose
-```
-
-The generator line shows duplicates because the volume already held that day from earlier runs. The collector restart scenario was also checked by hand in Compose:
-1. With `api` stopped, `docker compose run --rm --no-deps collector mock --count 3 ...` printed `{"pending": 3, "review": 0}`.
-2. After `api` became healthy, a new `collector flush` process using the same queue volume printed `{"pending": 0, "review": 0}`.
-3. A repeated import also printed `{"pending": 0, "review": 0}`.
-4. The API then held exactly 3 observations from 3 distinct raw messages for that device.
+Run `docker compose --profile sentinel up sentinel-demo` first. Playwright is never run against the demo stack (see Web below).
 
 ## Stage 5: a zone is an incident
 
@@ -146,6 +123,22 @@ Per incident 1-3 synthetic v2 packets (`sentinel_demo/sound.py`), devices `senso
 
 Zones and incidents are created with client ids (new -> 201, same content -> 200, other content -> 409), each observation has a deterministic ingest key (device + platform time), and linking is idempotent. Two runs, and a rerun after a run stopped after the zone, the incident or the sound, end with exactly 10 zones, 10 incidents and 20 linked observations (`sentinel-demo/tests/test_demo_integration.py`, `scripts/verify-compose.sh` step 5b).
 
+### Demo stack: read-only tests (2026-11-29)
+
+The demo stack holds only the ten Crimea scenarios, and no test writes to it. The e2e specs and `scripts/verify-compose.sh` steps that created zones, reviews, incidents, sessions or observations were removed, and the collector no longer sends 20 mock packets on `docker compose up`. The demo database was cleaned once (after a `pg_dump` backup to a git-ignored `backup-<timestamp>.sql`).
+
+| Suite | Command | Result |
+|---|---|---|
+| .NET unit | `dotnet test api/tests/Cassini.Api.UnitTests` | 237 passed |
+| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 235 passed |
+| Web unit (Vitest) | `cd web && npx vitest run` | 137 passed |
+| Playwright, local backend (runs `next build`) | `cd web && npx playwright test` | 2 passed (`crimea.spec.ts`, read-only) |
+| sentinel-demo | `cd sentinel-demo && .venv/bin/python -m pytest -q tests` | 55 passed, 5 skipped (real-API variants) |
+| Collector | `cd collector && .venv/bin/python -m pytest -q tests` | 96 passed, 10 skipped (real-API variants) |
+| Compose, read-only | `scripts/verify-compose.sh` | all PASS: only db, api, web run; 10 Crimea zones, 10 incidents, 20 linked observations; same after `down && up` |
+
+**Checked in a browser** (headless Chromium, read-only, screenshots): `/` shows ten zone markers in Crimea and "Zones in view: 10"; `/incidents` lists only `Incident <8 hex>` entries of the Crimea zones, with no test records and no Cyrillic product text.
+
 ### Stage 5-6 test results (2026-11-29)
 
 | Suite | Command | Result |
@@ -155,7 +148,6 @@ Zones and incidents are created with client ids (new -> 201, same content -> 200
 | Web unit (Vitest) | `cd web && npx vitest run` | 137 passed (incl. the Cyrillic scan of web sources) |
 | Playwright, local backend (runs `next build`) | `cd web && npx playwright test` | 13 passed (incl. `crimea.spec.ts`) |
 | sentinel-demo (Python 3.12) with a real API + collector | `SENTINEL_API_URL_E2E=... SENTINEL_DATABASE_URL_E2E=... SENTINEL_COLLECTOR=... pytest -q tests` | 60 passed: two runs, runs stopped after zone / incident / sound, and reset each end with 10 zones, 10 incidents, 20 observations |
-| Playwright `crimea.spec.ts` against Compose | `E2E_BASE_URL=http://localhost:3000 E2E_SENTINEL="docker compose --profile sentinel run --rm -T sentinel-demo" npx playwright test e2e/crimea.spec.ts` | 2 passed |
 | Compose, by hand | two runs, `docker compose down && docker compose up`, a third run | identical results; 10 zones, 10 incidents, 20 observations; links survive; previews served with 200 |
 | Compose script | `scripts/verify-compose.sh` | all PASS, incl. 5b (interrupted run + two runs -> 10 zones, 10 incidents, 20 observations, previews served), 5c (survives `down && up`), 13/13 e2e against Compose. Before the run the seed demo zones and the demo humidity device were restored in the local database (they had been deleted there); the script now gives every incident its own civil test zone, since a zone has one incident |
 | Cyrillic | `grep -rnP '[\x{0400}-\x{04FF}]' api/src web/src web/app web/e2e sentinel-demo/sentinel_demo sentinel-demo/tests demo collector/cassini_collector docker-compose.yml README.md` | no matches |
@@ -441,17 +433,13 @@ npm run e2e           # Playwright, see below
 
 ### End-to-end tests
 
-By default `npm run e2e` starts a throwaway PostGIS container and the API (`e2e/backend.sh`, needs Docker and the .NET SDK), builds the web app and runs it on port 3100. To run against an already running stack instead:
+The e2e tests only read: they never create zones, reviews, incidents, sessions or observations. `npm run e2e` starts a throwaway PostGIS container and the API (`e2e/backend.sh`, needs Docker and the .NET SDK), builds the web app and runs it on port 3100. Before the tests, `e2e/global-setup.ts` loads the ten Crimea scenarios into that throwaway database with `sentinel-demo/.venv` and `collector/.venv`; it does nothing when `E2E_BASE_URL` is set.
 
-```bash
-E2E_BASE_URL=http://localhost:3000 npm run e2e
-```
+Do not point `E2E_BASE_URL` at the demo stack. Use `scripts/verify-compose.sh` for read-only checks of it.
 
 Tile requests are intercepted with `page.route` and answered with a local stub (`e2e/assets/tile.png`); any other external request is blocked, so the tests never depend on the network.
 
-`e2e/events.spec.ts` covers the events flow. Synthetic packets cannot go through the browser proxy, so the test posts them straight to the API: the throwaway API of `e2e/backend.sh`, or `E2E_API_URL` if set. Against a Compose stack without `E2E_API_URL` it uses an unlinked synthetic observation the collector delivered, and skips if there is none. The tests check three things:
-- the proxy answers 404 for `/api/ingest/messages`;
-- create an event for the demo water zone, link a synthetic observation, open the card after a reload and see its origin, features and impulses;
-- an observation without an event is shown as "No event".
-
-`e2e/analysis.spec.ts` imports `mock_v2` through the real collector (`collector replay`: decoding, external analysis, durable queue, HTTP delivery), checks the exact analysis on the observation, links it to an event and checks the same analysis on the event card after a reload. Locally it runs `collector/.venv` against the throwaway API; against a running stack set `E2E_COLLECTOR` (for Compose: `docker compose run --rm -T --no-deps collector`), otherwise it is skipped.
+`e2e/crimea.spec.ts` finds the scenarios through `GET /api/zones`, `GET /api/events` and `GET /api/events/{id}` and checks:
+- `/` shows the ten Crimea zones (polygon, marker, list entry) without parameters, with no Cyrillic text;
+- a zone card shows the simulation note, the scene id, the Copernicus attribution, the loaded before/after previews, its incident number and acoustic observations;
+- the incident page (also after a reload) shows the mini-map with the polygon and previews, the title and note, and only its own observations with the `synthetic` badge, features and analysis status `ok`.
