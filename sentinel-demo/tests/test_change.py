@@ -198,3 +198,22 @@ def test_result_is_json_serialisable_without_nan():
     result = change_polygon(scene(), scene(patches=[(*SPOT, GROUND)]), min_area_m2=1_000)
 
     json.dumps(result.geometry, allow_nan=False)
+
+
+def test_holes_smaller_than_the_minimum_area_are_filled_in_the_contour():
+    # a 2 x 2 unchanged island inside the spot: counted out of the pixels, but no hole in the contour
+    after = scene(patches=[(*SPOT, GROUND), (slice(24, 26), slice(36, 38), SNOW)])  # hole: 1 600 m2
+
+    result = change_polygon(scene(), after, min_area_m2=2_000)
+
+    assert result.pixels == 146
+    assert len(result.geometry["coordinates"]) == 1
+
+
+def test_holes_above_the_minimum_area_are_kept():
+    big = (slice(10, 50), slice(10, 70))
+    after = scene(patches=[(*big, GROUND), (slice(20, 30), slice(30, 45), SNOW)])
+
+    result = change_polygon(scene(), after, min_area_m2=1_000)
+
+    assert len(result.geometry["coordinates"]) == 2

@@ -7,7 +7,8 @@ reflectance with the scale and offset of the item metadata (raster:bands); DN 0 
 Snow: SCL = 11 (snow/ice) or NDSI = (B03 - B11) / (B03 + B11) > 0.4.
 Excluded from the comparison: SCL 0 (no data), 1 (saturated), 3 (cloud shadow), 8, 9 (cloud), 10 (cirrus).
 Change: snow on exactly one of the two dates, the pixel valid on both. The largest 4-connected component
-above a minimum area becomes the contour: rasterio.features.shapes -> simplify -> EPSG:4326 GeoJSON.
+above a minimum area becomes the contour: rasterio.features.shapes -> holes below the minimum area filled
+-> simplify -> EPSG:4326 GeoJSON. The pixel count and area are those of the component itself.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from affine import Affine
 from rasterio.crs import CRS
 from rasterio.features import shapes
 from rasterio.warp import transform_geom
-from shapely.geometry import mapping, shape
+from shapely.geometry import Polygon, mapping, shape
 from shapely.geometry.polygon import orient
 
 NDSI_SNOW = 0.4
@@ -107,8 +108,9 @@ def change_polygon(before: Scene, after: Scene, min_area_m2: float) -> ChangeRes
     if largest.area < min_area_m2:
         return None
 
+    contour = Polygon(largest.exterior, [h for h in largest.interiors if Polygon(h).area >= min_area_m2])
     return ChangeResult(
-        geometry=_to_wgs84(largest, before.crs, pixel_size=abs(t.a)),
+        geometry=_to_wgs84(contour, before.crs, pixel_size=abs(t.a)),
         pixels=round(largest.area / pixel_area),
         area_m2=float(largest.area),
     )
