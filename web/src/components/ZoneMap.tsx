@@ -8,7 +8,6 @@ import { KIND_LABELS, STATUS_COLORS } from "@/lib/format";
 import type { BboxTuple, ZoneFeature } from "@/lib/types";
 
 export interface ZoneMapProps {
-  acousticDemo?: boolean;
   zones: ZoneFeature[];
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -21,7 +20,6 @@ export interface ZoneMapProps {
 
 const UKRAINE_CENTER: LatLngTuple = [48.6, 31.2];
 const UKRAINE_ZOOM = 6;
-const CZECH_DEMO_BOUNDS: [LatLngTuple, LatLngTuple] = [[48.75, 12.6], [51, 18.55]];
 const TILE_URL = process.env.NEXT_PUBLIC_TILE_URL ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 /** GeoJSON ring [lng, lat] -> Leaflet [lat, lng] */
@@ -86,18 +84,13 @@ function RectangleDrawer({ active, onDrawn }: { active: boolean; onDrawn: ZoneMa
   );
 }
 
-export function ZoneMap({ zones, selectedId, onSelect, onBoundsChange, drawMode, onRectangleDrawn, draft, acousticDemo }: ZoneMapProps) {
+export function ZoneMap({ zones, selectedId, onSelect, onBoundsChange, drawMode, onRectangleDrawn, draft }: ZoneMapProps) {
   const drawModeRef = useRef(drawMode);
   drawModeRef.current = drawMode;
 
   return (
-    <div className="map" role="region" aria-label={acousticDemo ? "Карта Чехии" : "Map of Ukraine"}>
-    <MapContainer
-      {...(acousticDemo
-        ? { bounds: CZECH_DEMO_BOUNDS, boundsOptions: { padding: [12, 12] } }
-        : { center: UKRAINE_CENTER, zoom: UKRAINE_ZOOM })}
-      className="map-inner"
-    >
+    <div className="map" role="region" aria-label="Map of Ukraine">
+    <MapContainer center={UKRAINE_CENTER} zoom={UKRAINE_ZOOM} className="map-inner">
       <TileLayer url={TILE_URL} attribution="&copy; OpenStreetMap contributors" />
       <BoundsReporter onBoundsChange={onBoundsChange} />
       <RectangleDrawer active={drawMode} onDrawn={onRectangleDrawn} />

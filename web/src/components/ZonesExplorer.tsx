@@ -11,7 +11,7 @@ import { ZoneCard } from "./ZoneCard";
 import { ZoneFilters, type Filters } from "./ZoneFilters";
 import { ZoneMapLazy } from "./ZoneMapLazy";
 
-export function ZonesExplorer({ acousticDemo = false }: { acousticDemo?: boolean }) {
+export function ZonesExplorer() {
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [filters, setFilters] = useState<Filters>({ status: "", sort: "newest" });
   const [refreshKey, setRefreshKey] = useState(0);
@@ -68,12 +68,8 @@ export function ZonesExplorer({ acousticDemo = false }: { acousticDemo?: boolean
     <div className="layout">
       <aside className="sidebar">
         <header>
-          <h1>{acousticDemo ? "Звуковая карта Чехии" : "Zone map"}</h1>
-          <p className="muted">
-            {acousticDemo
-              ? "Выберите участок на карте, чтобы увидеть результаты симуляции."
-              : "Demonstration zones of snow, water and vegetation change. All data is synthetic."}
-          </p>
+          <h1>Zone map</h1>
+          <p className="muted">Demonstration zones of snow, water and vegetation change. All data is synthetic.</p>
         </header>
 
         <ZoneFilters status={filters.status} sort={filters.sort} onChange={setFilters} />
@@ -148,7 +144,6 @@ export function ZonesExplorer({ acousticDemo = false }: { acousticDemo?: boolean
 
       <main className="map-wrap">
         <ZoneMapLazy
-          acousticDemo={acousticDemo}
           zones={zones}
           selectedId={selectedId}
           onSelect={(id) => {
