@@ -46,7 +46,14 @@ class FakeIngestApi:
                         api.stored[key] = body
                         return self._reply(201, {"rawMessageId": str(len(api.stored)), "outcome": "created"})
                     same = api.stored[key]["rawPayload"] == body["rawPayload"]
-                    return self._reply(200 if same else 409, {"outcome": "duplicate"} if same else {"detail": "conflict"})
+                    if not same:
+                        return self._reply(409, {"detail": "conflict"})
+                    old = (api.stored[key].get("acousticAnalysis") or {}).get("analyzerVersion", 0)
+                    new = (body.get("acousticAnalysis") or {}).get("analyzerVersion", 0)
+                    if new > old:  # same rule as Cassini.Api: only a newer analysis result is written
+                        api.stored[key] = body
+                        return self._reply(200, {"outcome": "analysis_updated"})
+                    return self._reply(200, {"outcome": "duplicate"})
 
             def _reply(self, status, obj):
                 data = json.dumps(obj).encode()

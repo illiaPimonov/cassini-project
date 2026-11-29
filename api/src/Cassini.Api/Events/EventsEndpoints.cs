@@ -29,7 +29,11 @@ public sealed record ObservationDetail(
     Guid Id, Guid? EventId, string DecoderVersion, int SensorType, string SensorTypeName, string PayloadHex,
     DateTimeOffset MessageAt, int StartTimeMs, IntervalDto Interval, int? TemplateId, string? TemplateDataHex,
     JsonElement Warnings, JsonElement Codes, JsonElement Kineis, AcousticFeatures? Acoustic, IReadOnlyList<ImpulseDto> Impulses,
-    RawMessageDto RawMessage, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    RawMessageDto RawMessage, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, ObservationAnalysisDto? Analysis);
+
+/// <summary>Current external analysis result; status ok | failed | stale (stale = computed from an older decoding).</summary>
+public sealed record ObservationAnalysisDto(
+    int AnalyzerVersion, string Status, string? ErrorCode, AnalysisFeatures? Features, string DecoderVersion, DateTimeOffset UpdatedAt);
 
 public sealed record ZoneSummary(Guid Id, string Kind, string Status, string Hypothesis, bool IsDemo, int Version)
 {
@@ -193,6 +197,12 @@ public static class EventsEndpoints
             return ObservationNotFound(id);
         var r = await db.RawMessages.AsNoTracking().SingleAsync(x => x.Id == o.RawMessageId, ct);
         var a = await db.AcousticDetails.AsNoTracking().SingleOrDefaultAsync(x => x.ObservationId == id, ct);
+        var stored = await db.ObservationAnalyses.AsNoTracking().SingleOrDefaultAsync(x => x.ObservationId == id, ct);
+        var analysis = stored is null
+            ? null
+            : new ObservationAnalysisDto(stored.AnalyzerVersion, stored.Status, stored.ErrorCode,
+                stored.Features is null ? null : JsonSerializer.Deserialize<AnalysisFeatures>(stored.Features, IngestJson.Options),
+                stored.DecoderVersion, stored.UpdatedAt);
         var impulses = await db.Impulses.AsNoTracking().Where(i => i.ObservationId == id).OrderBy(i => i.Seq)
             .Select(i => new ImpulseDto(i.Seq, i.PeakOffsetMs, i.PeakAt, i.PeakLevel, i.DurationMs, i.DurationMaxMs, i.AttackMs,
                 i.DecayMs, i.DominantFreqHz, i.LowShare, i.MidShare, i.HighShare))
@@ -210,7 +220,7 @@ public static class EventsEndpoints
         return Results.Ok(new ObservationDetail(o.Id, o.FieldEventId, o.DecoderVersion, o.SensorType, o.SensorTypeName,
             o.PayloadHex, o.MessageAt, o.StartTimeMs, new IntervalDto(o.IntervalStart, o.IntervalEnd, o.IntervalSeconds),
             o.TemplateId, o.TemplateDataHex, Json(o.Warnings), Json(o.Codes), Json(o.Kineis), acoustic, impulses, raw,
-            o.CreatedAt, o.UpdatedAt));
+            o.CreatedAt, o.UpdatedAt, analysis));
     }
 
     private static JsonElement Json(string json)

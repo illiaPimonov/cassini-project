@@ -32,6 +32,8 @@ class Delivery:
         self.wake = threading.Event()
         # Optional observer: on_result(item, outcome, http_status or None) after every attempt.
         self.on_result = None
+        # "outcome" of the last 2xx response body (created | duplicate | analysis_updated | reprocessed), if any.
+        self.last_api_outcome: str | None = None
 
     def delay_for(self, attempts: int) -> float:
         """Delay before the next attempt after `attempts` failed ones; jitter in [0.5, 1] spreads retries."""
@@ -51,6 +53,10 @@ class Delivery:
             self.outbox.reschedule(item, self.delay_for(item.attempts), f"{type(e).__name__}: {e}")
             return "retry", None
         if 200 <= r.status_code < 300:
+            try:
+                self.last_api_outcome = r.json().get("outcome")
+            except (ValueError, AttributeError):
+                self.last_api_outcome = None
             self.outbox.delete(item)
             return "sent", r.status_code
         if r.status_code >= 500 or r.status_code in RETRY_STATUSES:

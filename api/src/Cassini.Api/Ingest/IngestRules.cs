@@ -25,6 +25,12 @@ public sealed record StoredRaw(
 
 public enum RedeliveryOutcome { Identical, Reprocess, Conflict }
 
+/// <summary>Current stored result of the external analysis of an observation.</summary>
+public sealed record StoredAnalysis(int AnalyzerVersion, string Status);
+
+/// <summary>What to do with the stored analysis: keep it, write the incoming one, or mark it stale.</summary>
+public enum AnalysisChange { None, Write, MarkStale }
+
 public static partial class IngestRules
 {
     public const int SchemaVersion = 1;
@@ -255,6 +261,25 @@ public static partial class IngestRules
     /// payload format and decoder version is a safe repeat. Otherwise the stored message is decoded anew
     /// (reprocessing), which keeps the observation ID and its event link and may not drop a linked observation.
     /// </summary>
+    /// <summary>
+    /// Analysis rule on a stored observation. Same decoding: only a newer analyzerVersion replaces the result
+    /// (or the same version, if the stored one is stale); a message without analysis or with an older version
+    /// changes nothing. New decoding (reprocessing): the incoming analysis is written; without one the stored
+    /// result is marked stale.
+    /// </summary>
+    public static AnalysisChange DecideAnalysis(StoredAnalysis? stored, int? incomingVersion, bool newDecoding)
+    {
+        if (incomingVersion is not { } incoming)
+            return newDecoding && stored is { Status: not AnalysisStatus.Stale } ? AnalysisChange.MarkStale : AnalysisChange.None;
+        if (stored is null || newDecoding)
+            return AnalysisChange.Write;
+        if (incoming > stored.AnalyzerVersion)
+            return AnalysisChange.Write;
+        return stored.Status == AnalysisStatus.Stale && incoming == stored.AnalyzerVersion
+            ? AnalysisChange.Write
+            : AnalysisChange.None;
+    }
+
     public static RedeliveryOutcome Classify(StoredRaw stored, string payloadFormat, string? decoderVersion, bool hasDecoded)
     {
         if (!stored.SameRawPayload)

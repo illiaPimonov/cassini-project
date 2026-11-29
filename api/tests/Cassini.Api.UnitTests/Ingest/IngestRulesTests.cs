@@ -233,4 +233,55 @@ public class IngestRulesTests
         Assert.Equal(RedeliveryOutcome.Conflict, IngestRules.Classify(Stored(linked: true), "demo_sketch", null, false));
         Assert.Equal(RedeliveryOutcome.Reprocess, IngestRules.Classify(Stored(linked: false), "demo_sketch", null, false));
     }
+
+    // ---------- stored analysis result on redelivery ----------
+
+    private static StoredAnalysis Analysis(int version, string status = "ok") => new(version, status);
+
+    [Fact]
+    public void Same_decoding_newer_analyzer_version_updates_the_result()
+    {
+        Assert.Equal(AnalysisChange.Write, IngestRules.DecideAnalysis(Analysis(1), incomingVersion: 2, newDecoding: false));
+        Assert.Equal(AnalysisChange.Write, IngestRules.DecideAnalysis(Analysis(1, "failed"), 2, false));
+    }
+
+    [Fact]
+    public void Same_or_older_analyzer_version_changes_nothing()
+    {
+        Assert.Equal(AnalysisChange.None, IngestRules.DecideAnalysis(Analysis(2), 2, false));
+        Assert.Equal(AnalysisChange.None, IngestRules.DecideAnalysis(Analysis(2), 1, false));
+        Assert.Equal(AnalysisChange.None, IngestRules.DecideAnalysis(Analysis(10), 9, false)); // numeric, not text order
+    }
+
+    [Fact]
+    public void Message_without_analysis_never_erases_or_marks_the_same_decoding()
+    {
+        Assert.Equal(AnalysisChange.None, IngestRules.DecideAnalysis(Analysis(1), null, false));
+        Assert.Equal(AnalysisChange.None, IngestRules.DecideAnalysis(null, null, false));
+    }
+
+    [Fact]
+    public void First_analysis_of_a_stored_observation_is_written()
+    {
+        Assert.Equal(AnalysisChange.Write, IngestRules.DecideAnalysis(null, 1, false));
+        Assert.Equal(AnalysisChange.Write, IngestRules.DecideAnalysis(null, 1, true));
+    }
+
+    [Fact]
+    public void Stale_result_is_replaced_by_an_analysis_of_the_current_decoding_with_the_same_or_newer_version()
+    {
+        Assert.Equal(AnalysisChange.Write, IngestRules.DecideAnalysis(Analysis(1, "stale"), 1, false));
+        Assert.Equal(AnalysisChange.Write, IngestRules.DecideAnalysis(Analysis(1, "stale"), 2, false));
+        Assert.Equal(AnalysisChange.None, IngestRules.DecideAnalysis(Analysis(2, "stale"), 1, false));
+    }
+
+    [Fact]
+    public void New_decoding_replaces_the_result_or_marks_it_stale_without_analysis()
+    {
+        Assert.Equal(AnalysisChange.Write, IngestRules.DecideAnalysis(Analysis(3), 1, true));
+        Assert.Equal(AnalysisChange.MarkStale, IngestRules.DecideAnalysis(Analysis(1), null, true));
+        Assert.Equal(AnalysisChange.MarkStale, IngestRules.DecideAnalysis(Analysis(1, "failed"), null, true));
+        Assert.Equal(AnalysisChange.None, IngestRules.DecideAnalysis(Analysis(1, "stale"), null, true));
+        Assert.Equal(AnalysisChange.None, IngestRules.DecideAnalysis(null, null, true));
+    }
 }

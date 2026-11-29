@@ -201,7 +201,8 @@ The collector (`collector/`, see below) builds these messages and its tests chec
 |---|---|
 | New key | `201 { rawMessageId, observationId, decodeStatus, outcome: "created" }`. `observationId` is `null` when there is no decoded part. |
 | Same key, same `rawPayload`, same `payloadFormat` and decoder version | `200` with the same IDs, `outcome: "duplicate"`. Nothing is written. |
-| Same key, same `rawPayload`, another decoder version or `payloadFormat` (reprocessing) | `200`, `outcome: "reprocessed"`. The raw message and observation IDs and the event link stay; features and impulses are replaced. An unlinked observation is removed if the new result has no decoded part. |
+| As above, with an `acousticAnalysis` of a newer `analyzerVersion` (or the first one for this observation) | `200` with the same IDs, `outcome: "analysis_updated"`. Only the analysis result is replaced; the observation ID and its event link stay. A message without `acousticAnalysis` or with an older version changes nothing (`duplicate`). |
+| Same key, same `rawPayload`, another decoder version or `payloadFormat` (reprocessing) | `200`, `outcome: "reprocessed"`. The raw message and observation IDs and the event link stay; features and impulses are replaced. The analysis is replaced by the incoming one; without one the stored result is marked `stale`. An unlinked observation is removed (with its analysis) if the new result has no decoded part. |
 | Same key, different `rawPayload` | `409`. Nothing changes. |
 | Reprocessing that would remove an observation linked to an event | `409`. |
 | Body does not match the contract (bad JSON, unknown or missing field, wrong type, naive time, v2 without a result, ...) | `400`. Nothing is stored. |
@@ -209,14 +210,16 @@ The collector (`collector/`, see below) builds these messages and its tests chec
 - `decode_status` is `decoded` when `decoded` is present and `failed` when `decodeError` is present; the original is kept and the reason goes to `decode_error`. It is `raw_only` for `demo_sketch`.
 - The raw message and all derived rows are written in one transaction. A parallel redelivery waits on the unique key (`INSERT … ON CONFLICT DO NOTHING`, then `SELECT … FOR UPDATE`). The result is one raw message and at most one observation.
 - `received_at` is set by the server and is not part of the key. Times are compared with microsecond precision, so `Z` and `+02:00` spellings of the same instant are the same key.
-- The decoder is assumed deterministic per `decoderVersion`: a repeat with the same version is a duplicate even if its `decoded` part differs.
+- The decoder is assumed deterministic per `decoderVersion`: a repeat with the same version is a duplicate even if its `decoded` part differs. The analyzer is assumed deterministic per `analyzerVersion` in the same way.
+- A `stale` result is replaced by an analysis of the current decoding with the same or a newer `analyzerVersion`.
+- The analysis row is read after the raw row lock in a separate statement, so parallel deliveries of a newer analysis give one `analysis_updated` and duplicates for the rest.
 
 ### Events and observations
 
 | Method | Route | Description |
 |---|---|---|
 | GET | `/observations[?simulated=&eventId=&unlinked=true&limit=&cursor=]` | Observations, newest measurement interval first: `{ items, nextCursor }`. `limit` is 1 to 200, default 50. `eventId` and `unlinked=true` exclude each other. Each item has `href`, `eventId` (`null` = no event), `simulated`, `sourceSystem`, `payloadFormat`, `decodeStatus`, `interval`, `platformAt`, `impulseTypeName` and `impulseCount`. |
-| GET | `/observations/{id}` | Interval, message time, Kinéis metadata, acoustic features (`null` where not available), impulses, warnings, raw codes and `rawMessage` (origin, `simulated`, format, decode status and error, `rawPayload`). |
+| GET | `/observations/{id}` | Interval, message time, Kinéis metadata, acoustic features (`null` where not available), impulses, warnings, raw codes, `rawMessage` (origin, `simulated`, format, decode status and error, `rawPayload`) and `analysis`: `{ analyzerVersion, status: ok\|failed\|stale, errorCode, features, decoderVersion, updatedAt }`, or `null` when the observation has no analysis. |
 | POST | `/events` | Body `{ "title": "...", "occurredAt": "...", "zoneId": "<uuid, optional>", "note": "..." }`. Returns 201 with the event card and `Location`. An unknown zone returns 400. |
 | PUT | `/events/{id}/observations/{observationId}` | Links an observation to an event: `200 { eventId, observationId, changed }`. Repeating the same link returns `changed: false`. A link to another event returns 409, and the first link stays. Unknown IDs return 404. |
 | GET | `/events/{id}` | Event card: event, zone summary (`null` without a zone) and linked observations in time order, each with `href` to its details. |
@@ -234,6 +237,7 @@ The cassini-client Python database already uses the names `raw_messages`, `obser
 | `ingest.observations` | `id` uuid. `raw_message_id` is `UNIQUE`, FK → `raw_messages`. `field_event_id` is nullable, FK → `field_events`, indexed. The measurement interval (`interval_start <= interval_end`) is stored apart from the message time (`message_at`) and the platform time (`raw_messages.platform_at`). Decoder warnings, raw codes and Kinéis metadata are jsonb. |
 | `ingest.acoustic_details` | PK and FK `observation_id` → `observations` (cascade). Values the decoder cannot determine are stored as `NULL`. |
 | `ingest.impulses` | PK `(observation_id, seq)`, FK → `acoustic_details` (cascade). |
+| `ingest.observation_analysis` | PK and FK `observation_id` → `observations` (cascade): one current result per observation. `analyzer_version >= 1`, `status` `ok` (with `features` jsonb, no `error_code`), `failed` (with `error_code`, no `features`) or `stale` (keeps the previous values). `decoder_version` names the decoding the result was computed from. Written in the same transaction as the observation. |
 
 Every foreign key is covered by an index; a test checks this. `raw_messages.external_device_id` keeps the source platform's device ID as text. It is not mapped to `devices`: that table registers humidity test sensors with a unit, which is a different kind of device.
 
@@ -286,7 +290,22 @@ v2             true             12        12        0         12         0      
 total                           17        17        0         17         0        0
 ```
 
-Exit code 0 means every source row was accepted (`created + duplicate = source`). Exit code 2 means some messages were rejected (they are in `review`) or are still pending (a later run sends them). Real raw rows do not store the Kinéis Device ID; pass `--kineis-device-id` to add it.
+That run predates the `updated` column. `updated` counts messages the API answered with `analysis_updated` or `reprocessed`: the same message got a newer analysis or decoding, and nothing was duplicated. Here is a real run of `test_history_reimport_after_an_analyzer_update_against_the_real_api` (6 source rows; the analyzer version is bumped before run 2):
+
+```
+--- run 2 (analyzer version bumped)
+payload_format simulated    source  accepted  created  duplicate  updated  rejected  pending
+demo_sketch    false             1         1        0          1        0         0        0
+v2             false             3         3        0          1        2         0        0
+v2             true              2         2        0          0        2         0        0
+total                            6         6        0          2        4         0        0
+--- run 3 (repeated)
+total                            6         6        0          6        0         0        0
+```
+
+The `demo_sketch` row and the Boolean value (a decode error) carry no analysis, so they stay duplicates.
+
+Exit code 0 means every source row was accepted (`created + duplicate + updated = source`). Exit code 2 means some messages were rejected (they are in `review`) or are still pending (a later run sends them). Real raw rows do not store the Kinéis Device ID; pass `--kineis-device-id` to add it.
 
 `tests/test_restart.py` covers this scenario: the API is down, the collector exits with messages queued, a new collector process flushes after the API is back, and a repeated import changes nothing; each message arrives exactly once. By default it runs against an in-process fake API. Set `CASSINI_API_URL_E2E` to run it against a real Cassini.Api with PostgreSQL.
 

@@ -109,3 +109,22 @@ public sealed class Impulse
     public short? MidShare { get; set; }
     public short? HighShare { get; set; }
 }
+
+/// <summary>
+/// Current result of the external acoustic analysis of an observation (one row, replaced by newer results).
+/// status ok has features, failed has an error code; stale keeps the previous values of an older decoding.
+/// </summary>
+public sealed class ObservationAnalysis
+{
+    public Guid ObservationId { get; set; }
+    /// <summary>Ordered integer set by the collector adapter.</summary>
+    public int AnalyzerVersion { get; set; }
+    /// <summary>ok | failed | stale.</summary>
+    public required string Status { get; set; }
+    public string? ErrorCode { get; set; }
+    /// <summary>Contract features (camelCase), jsonb; null when the analysis failed.</summary>
+    public string? Features { get; set; }
+    /// <summary>Decoding the result was computed from.</summary>
+    public required string DecoderVersion { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}

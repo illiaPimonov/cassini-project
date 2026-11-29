@@ -26,10 +26,11 @@ class Counts:
     duplicate: int = 0
     rejected: int = 0
     pending: int = 0
+    updated: int = 0  # analysis_updated or reprocessed: same message, newer analysis or decoding
 
     @property
     def accepted(self) -> int:
-        return self.created + self.duplicate
+        return self.created + self.duplicate + self.updated
 
 
 @dataclass
@@ -42,14 +43,15 @@ class Report:
 
     def table(self) -> str:
         head = f"{'payload_format':<15}{'simulated':<11}{'source':>8}{'accepted':>10}{'created':>9}{'duplicate':>11}" \
-               f"{'rejected':>10}{'pending':>9}"
+               f"{'updated':>9}{'rejected':>10}{'pending':>9}"
         lines = [head]
         for (fmt, sim), c in sorted(self.rows.items()):
             lines.append(f"{fmt:<15}{str(sim).lower():<11}{c.source:>8}{c.accepted:>10}{c.created:>9}{c.duplicate:>11}"
-                         f"{c.rejected:>10}{c.pending:>9}")
-        total = Counts(*(sum(getattr(c, f) for c in self.rows.values()) for f in ("source", "created", "duplicate", "rejected", "pending")))
+                         f"{c.updated:>9}{c.rejected:>10}{c.pending:>9}")
+        total = Counts(**{f: sum(getattr(c, f) for c in self.rows.values())
+                          for f in ("source", "created", "duplicate", "rejected", "pending", "updated")})
         lines.append(f"{'total':<26}{total.source:>8}{total.accepted:>10}{total.created:>9}{total.duplicate:>11}"
-                     f"{total.rejected:>10}{total.pending:>9}")
+                     f"{total.updated:>9}{total.rejected:>10}{total.pending:>9}")
         return "\n".join(lines)
 
     def as_json(self) -> str:
@@ -97,6 +99,8 @@ def import_history(outbox: Outbox, delivery: Delivery, *, schema: str, api_host:
         if outcome == "sent":
             if status == 201:
                 counts.created += 1
+            elif delivery.last_api_outcome in ("analysis_updated", "reprocessed"):
+                counts.updated += 1
             else:
                 counts.duplicate += 1
         elif outcome == "review":
