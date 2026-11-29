@@ -2,9 +2,10 @@ using System.Text;
 
 namespace Cassini.Api.Events;
 
-public sealed record CreateEventRequest(string? Title, string? OccurredAt, string? ZoneId, string? Note);
+/// <summary>Optional client-chosen <paramref name="Id"/> makes a repeated create safe (201, then 200; other content 409).</summary>
+public sealed record CreateEventRequest(string? Title, string? OccurredAt, string? ZoneId, string? Note, string? Id = null);
 
-public sealed record ValidEvent(string Title, DateTimeOffset OccurredAt, Guid? ZoneId, string? Note);
+public sealed record ValidEvent(string Title, DateTimeOffset OccurredAt, Guid? ZoneId, string? Note, Guid? Id = null);
 
 public enum LinkDecision { Link, Unchanged, Conflict }
 
@@ -16,6 +17,14 @@ public static class EventRules
     public static bool TryValidate(CreateEventRequest request, out ValidEvent valid, out string error)
     {
         valid = null!;
+        Guid? id = null;
+        if (request.Id is not null)
+        {
+            if (!Guid.TryParse(request.Id, out var parsedId) || parsedId == Guid.Empty)
+                return Fail(out error, "id must be a non-empty UUID when given.");
+            id = parsedId;
+        }
+
         var title = request.Title?.Trim();
         if (string.IsNullOrEmpty(title) || title.Length > MaxTitleLength)
             return Fail(out error, $"title is required, 1..{MaxTitleLength} characters.");
@@ -34,7 +43,7 @@ public static class EventRules
         if (note is { Length: > MaxNoteLength })
             return Fail(out error, $"note may have at most {MaxNoteLength} characters.");
 
-        valid = new ValidEvent(title, IsoTime.TruncateToMicroseconds(occurredAt), zoneId, note);
+        valid = new ValidEvent(title, IsoTime.TruncateToMicroseconds(occurredAt), zoneId, note, id);
         error = "";
         return true;
     }

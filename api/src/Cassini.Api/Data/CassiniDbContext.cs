@@ -18,6 +18,7 @@ public sealed class CassiniDbContext(DbContextOptions<CassiniDbContext> options)
         {
             e.ToTable("zones");
             e.Property(z => z.Geometry).HasColumnType("geometry(Polygon,4326)");
+            e.Property(z => z.Provenance).HasColumnType("jsonb");
             e.HasIndex(z => z.Geometry).HasMethod("gist");
             e.HasIndex(z => z.ObservedAt);
             e.HasMany(z => z.Reviews).WithOne().HasForeignKey(r => r.ZoneId).OnDelete(DeleteBehavior.Cascade);
