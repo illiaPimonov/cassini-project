@@ -3,7 +3,7 @@ import { ZoneProvenance } from "./ZoneProvenance";
 import type { ZoneProvenanceInfo } from "@/lib/types";
 
 const real: ZoneProvenanceInfo = {
-  scenario: "krkonose-snow-demo",
+  scenario: "crimea-demo",
   source: "earth-search",
   sceneIds: ["S2A_T33UWS_20250322T100138_L2A", "S2B_T33UWS_20250427T101242_L2A"],
   dates: ["2025-03-22T10:06:47.602000Z", "2025-04-27T10:16:33.123000Z"],

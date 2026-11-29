@@ -20,7 +20,7 @@ from sentinel_demo.change import (
 )
 
 UTM33 = CRS.from_epsg(32633)
-# 20 m grid in the Krkonose area (UTM 33N), 60 x 80 pixels
+# 20 m grid in UTM 33N, 60 x 80 pixels
 ORIGIN = Affine(20.0, 0.0, 540_000.0, 0.0, -20.0, 5_625_000.0)
 SHAPE = (60, 80)
 L2A = BandScale(scale=0.0001, offset=-0.1)  # processing baseline >= 04.00
@@ -64,7 +64,7 @@ def test_known_spot_gives_a_contour_with_its_area_and_position():
     lon, lat = lonlat(540_750.0, 5_624_500.0)
     assert polygon.centroid.x == pytest.approx(lon, abs=1e-5)
     assert polygon.centroid.y == pytest.approx(lat, abs=1e-5)
-    # GeoJSON order is [lon, lat]: Krkonose is about 15.5 E, 50.7 N
+    # GeoJSON order is [lon, lat]: this grid is at about 15.5 E, 50.7 N
     first = result.geometry["coordinates"][0][0]
     assert 15 < first[0] < 16.5 and 50 < first[1] < 51.5
     assert result.geometry["coordinates"][0][0] == result.geometry["coordinates"][0][-1]

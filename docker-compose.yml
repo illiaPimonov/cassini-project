@@ -135,12 +135,12 @@ services:
     restart: ${COLLECTOR_RESTART:-no}
 
   sentinel-demo:
-    # One-shot Krkonose snow change demo (profile sentinel): reads demo/sentinel2/ (two Sentinel-2 L2A scenes),
-    # creates the zone and event through the API, sends a synthetic mock_v2 sound packet through the collector
-    # code and links it. Repeating the run converges to one zone, one event and one observation.
+    # One-shot Sentinel-2 change demo (profile sentinel): reads demo/sentinel2/crimea-NN/ (a real Sentinel-2 L2A frame
+    # and its copy with a simulated change), creates ten zones with their incidents through the API, sends 1-3
+    # synthetic sound packets per incident through the collector code and links them. Repeating the run converges.
     #   docker compose --profile sentinel up sentinel-demo
-    #   SENTINEL_ARGS="run --reset" docker compose --profile sentinel up sentinel-demo   # drop this scenario first
-    #   SENTINEL_ARGS="fetch --source earth-search" docker compose --profile sentinel run --rm sentinel-demo
+    #   SENTINEL_ARGS="run --reset" docker compose --profile sentinel up sentinel-demo   # drop the demo records first
+    #   SENTINEL_ARGS="fetch" docker compose --profile sentinel run --rm sentinel-demo   # re-download the frames
     image: cassini-sentinel-demo:local
     build:
       context: ./sentinel-demo
@@ -148,16 +148,16 @@ services:
         client: ${CASSINI_CLIENT_DIR:-../cassini-client}
         collector: ./collector
         analyzer: ${SENSOR_ANALYSIS_DIR:-../sensor-analysis}
-        contracts: ./contracts
     profiles: ["sentinel"]
     command: ${SENTINEL_ARGS:-run}
     environment:
       API_URL: http://api:8080
       SENTINEL_WEB_URL: http://localhost:3000
-      # Only used by `reset` / `run --reset`: deletes this scenario's zones and events (found by provenance).
+      # Only used by `reset` / `run --reset`: deletes the demo zones and incidents (found by provenance).
       SENTINEL_DATABASE_URL: "postgresql://${POSTGRES_USER:-cassini}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB:-cassini}"
     volumes:
       - ./demo/sentinel2:/data/sentinel2
+      - ./web/public/demo/sentinel2:/data/previews
     depends_on:
       api:
         condition: service_healthy

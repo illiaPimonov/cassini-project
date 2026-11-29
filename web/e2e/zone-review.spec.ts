@@ -109,7 +109,10 @@ test("status filter and sort update the layer", async ({ page, request }) => {
   const sorted = page.waitForResponse((r) => r.url().includes("/api/zones?") && r.url().includes("sort=oldest"));
   await page.getByLabel("Sort").selectOption("oldest");
   await sorted;
-  await expect(list.getByRole("button").first()).toContainText("2026-01-15");
+  // Oldest first, whatever other zones the database holds.
+  await expect(list.getByRole("button").first()).toBeVisible();
+  const times = (await list.getByRole("button").allInnerTexts()).map((t) => t.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)![0]);
+  expect(times).toEqual([...times].sort());
 
   const filtered = page.waitForResponse((r) => r.url().includes("/api/zones?") && r.url().includes("status=rejected"));
   await page.getByLabel("Status").selectOption("rejected");

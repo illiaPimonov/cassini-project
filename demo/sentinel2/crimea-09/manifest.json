@@ -1,0 +1,118 @@
+{
+  "scenario": "crimea-demo",
+  "case": "crimea-09",
+  "kind": "vegetation",
+  "place": "Kazantip reserve",
+  "point": [
+    35.85,
+    45.47
+  ],
+  "source": "earth-search",
+  "synthetic": true,
+  "bbox": [
+    35.829928,
+    45.456085,
+    35.86962,
+    45.484012
+  ],
+  "crs": "EPSG:32636",
+  "resolution": 20,
+  "scenes": [
+    {
+      "role": "before",
+      "id": "S2B_T36TYR_20250430T084046_L2A",
+      "datetime": "2025-04-30T08:47:30.126000Z",
+      "bands": {
+        "blue": {
+          "file": "before/blue.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/YR/2025/4/S2B_T36TYR_20250430T084046_L2A/B02.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "green": {
+          "file": "before/green.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/YR/2025/4/S2B_T36TYR_20250430T084046_L2A/B03.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "red": {
+          "file": "before/red.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/YR/2025/4/S2B_T36TYR_20250430T084046_L2A/B04.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "nir": {
+          "file": "before/nir.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/YR/2025/4/S2B_T36TYR_20250430T084046_L2A/B08.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "swir16": {
+          "file": "before/swir16.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/YR/2025/4/S2B_T36TYR_20250430T084046_L2A/B11.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "scl": {
+          "file": "before/scl.tif",
+          "href": "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/sentinel-2-c1-l2a/36/T/YR/2025/4/S2B_T36TYR_20250430T084046_L2A/SCL.tif"
+        }
+      },
+      "cloudCover": 0.012806,
+      "processingBaseline": "05.11",
+      "productUri": "S2B_MSIL2A_20250430T083559_N0511_R064_T36TYR_20250430T110029.SAFE"
+    },
+    {
+      "role": "after",
+      "id": "S2B_T36TYR_20250430T084046_L2A_SIMULATED",
+      "datetime": "2025-04-30T08:47:30.126000Z",
+      "bands": {
+        "blue": {
+          "file": "after/blue.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "green": {
+          "file": "after/green.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "red": {
+          "file": "after/red.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "nir": {
+          "file": "after/nir.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "swir16": {
+          "file": "after/swir16.tif",
+          "scale": 0.0001,
+          "offset": -0.1
+        },
+        "scl": {
+          "file": "after/scl.tif"
+        }
+      },
+      "synthetic": true,
+      "sourceSceneId": "S2B_T36TYR_20250430T084046_L2A"
+    }
+  ],
+  "patch": {
+    "seed": 6009,
+    "centre": [
+      722950.0,
+      5038870.0
+    ],
+    "radiusM": 416.5,
+    "changedPixels": 1380
+  },
+  "previews": {
+    "before": "/demo/sentinel2/crimea-09/before.png",
+    "after": "/demo/sentinel2/crimea-09/after.png"
+  },
+  "method": "earth-search STAC COG window + synthetic patch (simulated change)",
+  "attribution": "Contains modified Copernicus Sentinel data 2025"
+}

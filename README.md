@@ -87,78 +87,64 @@ The generator line shows duplicates because the volume already held that day fro
 - The map's first view without `?zone=` fits all existing zones (they may lie outside the default view of Ukraine).
 - All product text is English (`web/src/test/englishOnly.test.ts` scans the web sources for Cyrillic).
 
-## Stage 4: Sentinel-2 snow change demo (Krkonose)
+## Sentinel-2 demo: ten incidents in Crimea (stage 6)
 
-One exercise scenario on a civil area of the Krkonose ridge (Snezka / Lucni bouda, Czech Republic): two Copernicus Sentinel-2 L2A scenes give a snow-cover change polygon, which becomes a zone, its incident `Incident <8 hex>` and one synthetic sound observation linked to it.
+Ten exercise scenarios on natural areas of Crimea (plateaus, lakes, the Sivash lagoon, steppe, reserves). Each one is a real Copernicus Sentinel-2 L2A frame of about 3 x 3 km and a copy of it with a **simulated** compact change; the change detection finds the patch, which becomes a zone and its incident `Incident <8 hex>`. Acoustic sensors are "dispatched" to the zone (scenario only): 1-3 synthetic sound packets per incident, 20 in total, go through the collector and are linked to the incident.
+
+The earlier single Krkonose (Czech Republic) scenario of stage 4 was removed: the demo covers Ukrainian territory only.
 
 ### Run
 
 ```bash
 docker compose up -d --wait                                   # the usual stack (map on http://localhost:3000)
-docker compose --profile sentinel up sentinel-demo            # zone + event + synthetic sound + link; safe to repeat
+docker compose --profile sentinel up sentinel-demo            # 10 zones + 10 incidents + 20 sound packets + links; safe to repeat
+SENTINEL_ARGS="run --reset" docker compose --profile sentinel up sentinel-demo   # delete the demo records first, then run
 ```
 
-Open the incident: <http://localhost:3000/incidents/9520210f-847c-5656-aca8-67fa87b2eb38>, or the zone on the map: <http://localhost:3000/?zone=560546d5-1aed-593a-8813-d8874a79901d>. The ids are deterministic (UUIDv5), so they stay the same for the committed input. From the zone card, **Incident** opens the incident page; it links back with **Show zone on map**.
+Open the map: <http://localhost:3000/> (the first view fits all zones, so it opens on Crimea) or the list of incidents: <http://localhost:3000/incidents>. Ids are deterministic (UUIDv5 of scenario, case, source, scene ids, bbox, CRS and algorithm version), so the links stay the same for the committed input.
 
-Other commands (same service):
+`--reset` (or the `reset` command) deletes only the demo zones and incidents, found by `provenance.scenario` (`crimea-demo`, and the old `krkonose-snow-demo` if a database still has it); the demo observations stay in ingest, unlinked, and a new run links them again.
 
-```bash
-SENTINEL_ARGS="fetch --source earth-search" docker compose --profile sentinel run --rm sentinel-demo  # re-download the pair (network)
-SENTINEL_ARGS="fetch --source synthetic"    docker compose --profile sentinel run --rm sentinel-demo  # two generated rasters, offline
-SENTINEL_ARGS="run --reset"                 docker compose --profile sentinel up sentinel-demo        # drop this scenario first, then run
-```
+`fetch` (network) re-downloads the frames and rebuilds the synthetic copies and previews: `cd sentinel-demo && .venv/bin/python -m sentinel_demo fetch [--case crimea-01 ...]`, or `SENTINEL_ARGS="fetch" docker compose --profile sentinel run --rm sentinel-demo`. `run` works offline from the committed files.
 
-`--reset` (or the `reset` command) deletes only this scenario's zones and events, found by `provenance.scenario = krkonose-snow-demo`; the demo observation stays in ingest, unlinked. A different source or scene pair gives a new zone id, so reset before switching sources. `cdse` (Copernicus Data Space Process API) is reserved: it needs `CDSE_CLIENT_ID` / `CDSE_CLIENT_SECRET` in the local environment and is not implemented yet.
+### Frames
 
-### Input data
+Source: Earth Search STAC (`https://earth-search.aws.element84.com/v1`, collection `sentinel-2-c1-l2a`), Cloud-Optimized GeoTIFFs on AWS Open Data, no credentials; only the window is read (HTTP range requests). Per case the clearest frame of the season over the point is used, provided the window has at most 1 % cloud, shadow or no-data pixels (SCL). Seasons: snow cases use snow-free autumn frames (snow is the simulated change), water and vegetation cases spring frames.
 
-| | before | after |
-|---|---|---|
-| Scene | `S2A_T33UWS_20250322T100138_L2A` | `S2B_T33UWS_20250427T101242_L2A` |
-| Acquired (UTC) | 2025-03-22 10:06:47 | 2025-04-27 10:16:33 |
-| Processing baseline | 05.11 | 05.11 |
+| Case | Kind | Place | Point (lat, lon) | Scene | Acquired (UTC) | Scene cloud | CRS | Changed pixels |
+|---|---|---|---|---|---|---|---|---|
+| crimea-01 | snow | Ai-Petri plateau | 44.470, 34.020 | `S2C_T36TWQ_20250922T083737_L2A` | 2025-09-22 08:48 | 0.00 % | EPSG:32636 | 1976 |
+| crimea-02 | snow | Chatyr-Dag | 44.750, 34.300 | `S2A_T36TXQ_20250924T084643_L2A` | 2025-09-24 08:48 | 0.00 % | EPSG:32636 | 1781 |
+| crimea-03 | snow | Karabi plateau | 44.870, 34.600 | `S2A_T36TXQ_20250924T084643_L2A` | 2025-09-24 08:48 | 0.00 % | EPSG:32636 | 1319 |
+| crimea-04 | water | Lake Sasyk-Sivash | 45.180, 33.530 | `S2B_T36TWR_20250609T084325_L2A` | 2025-06-09 08:47 | 0.01 % | EPSG:32636 | 1326 |
+| crimea-05 | water | Sivash lagoon | 45.735, 34.750 | `S2C_T36TXR_20250415T084550_L2A` | 2025-04-15 08:47 | 0.03 % | EPSG:32636 | 1797 |
+| crimea-06 | water | Lake Aktash | 45.380, 35.830 | `S2B_T36TYR_20250430T084046_L2A` | 2025-04-30 08:47 | 0.01 % | EPSG:32636 | 1838 |
+| crimea-07 | water | Lake Koyash (Opuk) | 45.040, 36.190 | `S2B_T36TYR_20250606T083407_L2A` | 2025-06-06 08:37 | 0.72 % | EPSG:32636 | 2020 |
+| crimea-08 | vegetation | Tarkhankut steppe | 45.340, 32.580 | `S2A_T36TVR_20250420T085541_L2A` | 2025-04-20 08:57 | 0.01 % | EPSG:32636 | 1544 |
+| crimea-09 | vegetation | Kazantip reserve | 45.470, 35.850 | `S2B_T36TYR_20250430T084046_L2A` | 2025-04-30 08:47 | 0.01 % | EPSG:32636 | 1380 |
+| crimea-10 | vegetation | Bakhchysarai valley slopes | 44.720, 33.920 | `S2B_T36TWQ_20250430T084046_L2A` | 2025-04-30 08:47 | 0.17 % | EPSG:32636 | 1618 |
 
-- Source: Earth Search STAC (`https://earth-search.aws.element84.com/v1`, collection `sentinel-2-c1-l2a`), Cloud-Optimized GeoTIFFs on AWS Open Data, no credentials. Only the window of the area is read (HTTP range requests).
-- Area (WGS84): 15.68, 50.71, 15.78, 50.76. Grid: EPSG:32633, 20 m, aligned with the tile grid, 283 x 356 pixels.
-- Bands: B03 (green, 10 m, averaged to 20 m), B11 (swir16), SCL. Reflectance = DN x 0.0001 - 0.1, taken from `raster:bands` of each item (not guessed); DN 0 is no data.
-- Files: `demo/sentinel2/{before,after}/{green,swir16,scl}.tif` and `manifest.json` (656 KB). `run` works offline from them.
-- **Real data, no simulation.** The pair was found well within the 45-minute timebox, so the synthetic fallback (`prepare-synthetic`) was not needed and was not built. With `--source synthetic`, the zone and the card say "Simulated change on Copernicus Sentinel-2 imagery".
+- Grid: the scene's UTM zone (all ten tiles are in zone 36, EPSG:32636; crimea-07 at 36.19 E lies on tile 36TYR, so it is in 32636 too), 20 m, 150 x 150 pixels; bands B02, B03, B04, B08, B11 and SCL. Reflectance = DN x scale + offset from `raster:bands` of the item.
+- Points were moved from the specification where needed: crimea-05 (Sivash) to 45.735, 34.750, because the original point 45.50, 34.55 is farmland (no water within 15 km); crimea-01, crimea-04, crimea-08, crimea-09, crimea-10 by a few km to stay on the plateau, lake, steppe or forest and away from villages, the Ai-Petri station and Bakhchysarai.
+- Files: `demo/sentinel2/crimea-NN/{before,after}/*.tif` and `manifest.json` (about 2 MB in total); previews `web/public/demo/sentinel2/crimea-NN/{before,after}.png` (true colour B04/B03/B02 at 10 m, 512 px).
 
 Contains modified Copernicus Sentinel data 2025.
 
-### Method
+### Simulated change
 
-- Snow: SCL = 11 or NDSI = (B03 - B11) / (B03 + B11) > 0.4. Excluded: SCL 0, 1, 3, 8, 9, 10 (no data, saturated, cloud shadow, clouds, cirrus) and missing band data.
-- Change: snow on exactly one of the two dates, the pixel valid on both. The largest 4-connected component of at least 20 000 m2 is vectorised (`rasterio.features.shapes`); holes below that area are filled, the outline is simplified (10 m), reprojected to EPSG:4326 and sent to `POST /zones` as a GeoJSON polygon (`[lon, lat]`). The API validates it again (closed rings, `ST_IsValid`, area > 0, at most 1000 vertices).
-- The CRS, transform and size of all bands and both scenes are checked first; a mismatch stops with a message that names what differs. No change: exit code 3, nothing is created.
-- Result for the committed pair: 63 % of the area is snow on 2025-03-22, 3 % on 2025-04-27; the largest change component has 43 766 pixels (17.5 km2). Its straight west and south edges are the edges of the analysed window, not of the melt.
-- Provenance stored with the zone (`GET /zones/{id}` -> `properties.provenance`): source, scene ids, dates, bbox, CRS, resolution, method, `synthetic`, algorithm version, changed pixels, area, attribution. The zone card shows it with the attribution.
+- The "after" frame is a copy of the real frame with a patch (`sentinel_demo/synthetic.py`): an irregular, star-shaped blob of 0.4-0.9 km2 whose shape (five harmonics), size and texture come from the case seed. It is placed where the window has most of the matching surface: snow on land, a dried lake bed only on water pixels, vegetation loss only on vegetated pixels.
+- The manifest, the zone provenance, the map and the cards say **Simulated change on Copernicus Sentinel-2 imagery**; provenance holds `synthetic: true`, the source scene id, the dates, bbox, CRS, method and the preview paths.
+- Detection (`sentinel_demo/change.py`): snow = SCL 11 or NDSI > 0.4; water = SCL 6 or NDWI > 0.2; vegetation = NDVI > 0.4 and not water. SCL 0, 1, 3, 8, 9, 10 are excluded. The largest 4-connected change component of at least 20 000 m2 is vectorised, simplified, reprojected to EPSG:4326 and sent to `POST /zones` as a GeoJSON polygon.
 
 ### Sound
 
-The event gets one **synthetic** acoustic observation: the shared `mock_v2` packet, sent through the collector code (`replay`: decoding, external analysis, queue, `POST /ingest/messages`), moved by whole hours to the after-scene time and placed at a point inside the zone. Its device id derives from the zone id, so the ingest key is stable and a rerun does not add a second observation. The cards show its time, the acoustic features, the analysis and the `synthetic` badge. There is no audio and no classification.
+Per incident 1-3 synthetic v2 packets (`sentinel_demo/sound.py`), devices `sensor-<case-id>-<n>`, encoded with the unchanged cassini-client encoder: impulse types none, single, dual and periodic, levels, band shares and frequencies within the protocol ranges, fixed by the case seed. They are sent 2-13 hours after the frame time (one day), placed inside the zone, and go through the collector (`replay`: decoding, external analysis, queue, `POST /ingest/messages`, `simulated: true`, `sourceSystem: cassini-mock`). There is no audio and no classification.
 
 **Not done on purpose:** the specification's label "Simulated result: Rain, 82%". There is no classifier in the system, and a number that looks like a classifier output would mislead even when marked as simulated.
 
 ### Idempotency
 
-Zone and event are created with client ids (`POST /zones` and `POST /events` accept an optional `id`: new -> 201, same content -> 200, other content -> 409). The observation has a deterministic ingest key, and `PUT /events/{id}/observations/{obsId}` is idempotent. A rerun, and a rerun after a run that stopped after the zone, the event or the sound, ends with exactly one zone, one event and one linked observation (`sentinel-demo/tests/test_demo_integration.py`, `scripts/verify-compose.sh` step 5b).
-
-### Stage 4 test results (2026-11-29)
-
-| Suite | Command | Result |
-|---|---|---|
-| .NET unit | `dotnet test api/tests/Cassini.Api.UnitTests` | 237 passed |
-| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 230 passed |
-| Web unit (Vitest) | `cd web && npm test` | 21 files, 121 tests passed |
-| Web build | `cd web && npm run build` | ok |
-| Playwright, local backend | `cd web && npx playwright test` | 12 passed (incl. `sentinel.spec.ts`) |
-| sentinel-demo (Python 3.12) | `cd sentinel-demo && .venv/bin/python -m pytest -q tests` | 34 passed, 5 skipped without a real API |
-| sentinel-demo against a real API + collector | `SENTINEL_API_URL_E2E=... SENTINEL_DATABASE_URL_E2E=... SENTINEL_COLLECTOR=... pytest -q tests` | 39 passed |
-| sentinel-demo image from scratch | `docker compose --profile sentinel build --no-cache sentinel-demo` | ok |
-| Compose | `scripts/verify-compose.sh` | all PASS, incl. 5b (interrupted run + two runs -> 1/1/1), 5c (survives `down && up`), 12/12 e2e |
-
-**Checked in a browser.** Only headless Chromium (Playwright), against the Compose stack: the e2e test and screenshots of `/?zone=...` and of the event page. They show the polygon over the Krkonose ridge on the map, the zone card with the scene ids, dates and the Copernicus attribution, the link to the event, the event with its title, note and exactly one `synthetic` observation with features and analysis, and the same after reload. Map tiles are stubbed in the e2e and were real OpenStreetMap tiles in the screenshots. Nothing was checked by hand in a desktop browser.
+Zones and incidents are created with client ids (new -> 201, same content -> 200, other content -> 409), each observation has a deterministic ingest key (device + platform time), and linking is idempotent. Two runs, and a rerun after a run stopped after the zone, the incident or the sound, end with exactly 10 zones, 10 incidents and 20 linked observations (`sentinel-demo/tests/test_demo_integration.py`, `scripts/verify-compose.sh` step 5b).
 
 ### Stage 3 test results (2026-11-29)
 

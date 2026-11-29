@@ -153,7 +153,7 @@ describe("ZonesExplorer", () => {
   it("focuses the map on the zone given in the URL and opens its card", async () => {
     fetchMock.mockResolvedValue(collection([]));
     getZoneMock.mockResolvedValue({
-      ...detail("k1", { hypothesis: "Krkonose snow" }),
+      ...detail("k1", { hypothesis: "Crimea snow" }),
       geometry: { type: "Polygon", coordinates: [[[15.7, 50.72], [15.78, 50.71], [15.75, 50.76], [15.7, 50.72]]] },
     });
     render(<ZonesExplorer focusZoneId="k1" />);
@@ -161,7 +161,7 @@ describe("ZonesExplorer", () => {
     await waitFor(() => expect(mapProps.focus).toEqual([[50.71, 15.7], [50.76, 15.78]]));
     expect(getZoneMock).toHaveBeenCalledWith("k1", expect.any(AbortSignal));
     expect(mapProps.selectedId).toBe("k1");
-    expect(await screen.findByText("Krkonose snow")).toBeInTheDocument();
+    expect(await screen.findByText("Crimea snow")).toBeInTheDocument();
   });
 
   it("without a zone in the URL and without zones keeps the default view", async () => {
