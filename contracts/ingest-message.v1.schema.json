@@ -23,9 +23,17 @@
     },
     "rawPayload": { "description": "Asset value as received, any JSON value, stored without changes." },
     "decoded": { "$ref": "#/$defs/decoded" },
-    "decodeError": { "$ref": "#/$defs/decodeError" }
+    "decodeError": { "$ref": "#/$defs/decodeError" },
+    "acousticAnalysis": { "$ref": "#/$defs/acousticAnalysis" }
   },
   "allOf": [
+    {
+      "if": { "required": ["acousticAnalysis"] },
+      "then": {
+        "required": ["decoded"],
+        "properties": { "decoded": { "properties": { "sensorType": { "const": 0 }, "acoustic": { "type": "object" } } } }
+      }
+    },
     {
       "if": { "properties": { "payloadFormat": { "const": "demo_sketch" } } },
       "then": { "properties": { "decoded": false, "decodeError": false } }
@@ -49,6 +57,38 @@
     "share": { "description": "Spectral share code 0..63 (63 = 100 %).", "type": "integer", "minimum": 0, "maximum": 63 },
     "nullableShare": { "type": ["integer", "null"], "minimum": 0, "maximum": 63 },
     "nullableHz": { "description": "Hertz; null = not determined.", "type": ["number", "null"], "minimum": 0 },
+    "acousticAnalysis": {
+      "description": "Optional result of the external acoustic analyzer, computed by the collector from 'decoded' of an acoustic (sensorType 0) payload. Absent for demo_sketch, decode errors and other sensor types. ok carries features; failed carries a short errorCode and null features and does not change the decoding result. The API may later mark a stored result 'stale'; that status is never sent on ingest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["analyzerVersion", "status", "features"],
+      "properties": {
+        "analyzerVersion": { "description": "Ordered analyzer version set by the collector adapter; a higher number is newer.", "type": "integer", "minimum": 1 },
+        "status": { "enum": ["ok", "failed"] },
+        "errorCode": { "description": "Short reason, status failed only.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+        "features": { "anyOf": [{ "$ref": "#/$defs/analysisFeatures" }, { "type": "null" }] }
+      },
+      "if": { "properties": { "status": { "const": "failed" } } },
+      "then": { "required": ["errorCode"], "properties": { "features": { "type": "null" } } },
+      "else": { "not": { "required": ["errorCode"] }, "properties": { "features": { "type": "object" } } }
+    },
+    "analysisFeatures": {
+      "description": "Generic features computed by the external analyzer. Levels are uncalibrated codes 0..255 without a unit; only times (ms) and frequencies (Hz) carry units. null = unknown, never 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["peakContrast", "peakPositionRatio", "widthAsymmetryMs", "impulseCount", "maxImpulseLevel",
+                   "meanImpulseLevel", "impulseTimeSpanMs", "meanDominantFreqHz"],
+      "properties": {
+        "peakContrast": { "description": "peakLevel - max(startLevel, endLevel), level codes.", "type": "number", "minimum": -255, "maximum": 255 },
+        "peakPositionRatio": { "description": "peakOffsetMs / interval length, 0..1.", "type": "number", "minimum": 0, "maximum": 1 },
+        "widthAsymmetryMs": { "description": "|widthLeftMs - widthRightMs|; null if either width is undefined.", "type": ["number", "null"], "minimum": 0 },
+        "impulseCount": { "description": "Listed impulses; null for a periodic block, whose impulses are not listed.", "type": ["integer", "null"], "minimum": 0 },
+        "maxImpulseLevel": { "description": "Level code; null without impulses.", "type": ["number", "null"], "minimum": 0, "maximum": 255 },
+        "meanImpulseLevel": { "description": "Level code; null without impulses.", "type": ["number", "null"], "minimum": 0, "maximum": 255 },
+        "impulseTimeSpanMs": { "description": "Between the first and last impulse peak; null with fewer than two impulses.", "type": ["number", "null"], "minimum": 0 },
+        "meanDominantFreqHz": { "description": "Mean of the determined impulse frequencies; null if none is determined.", "type": ["number", "null"], "minimum": 0 }
+      }
+    },
     "decodeError": {
       "description": "A correctly delivered v2 message that the decoder could not decode. The original stays in rawPayload.",
       "type": "object",

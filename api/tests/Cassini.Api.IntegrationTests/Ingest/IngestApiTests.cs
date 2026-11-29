@@ -177,7 +177,43 @@ public sealed class IngestApiTests(PostGisFixture pg) : ApiTestBase(pg)
         { "null string", Fixture("mock_v2").AsObject().Also(o => o["asset"] = null).ToJsonString() },
         { "v2 without result", Fixture("mock_v2").AsObject().Also(o => o.Remove("decoded")).ToJsonString() },
         { "naive time", Fixture("mock_v2").AsObject().Also(o => o["platformAt"] = "2026-11-28T10:05:00").ToJsonString() },
+        { "analysis status stale", Fixture("mock_v2").AsObject().Also(o => o["acousticAnalysis"]!["status"] = "stale").ToJsonString() },
+        { "unknown analysis feature", Fixture("mock_v2").AsObject().Also(o => o["acousticAnalysis"]!["features"]!["extra"] = 1).ToJsonString() },
+        { "analysis on decode error", Fixture("decode_error").AsObject().Also(o => o["acousticAnalysis"] = Fixture("mock_v2")["acousticAnalysis"]!.DeepClone()).ToJsonString() },
+        { "analysis on demo_sketch", Fixture("demo_sketch").AsObject().Also(o => o["acousticAnalysis"] = Fixture("mock_v2")["acousticAnalysis"]!.DeepClone()).ToJsonString() },
     };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Message_with_or_without_analysis_is_accepted(bool withAnalysis)
+    {
+        var message = Fixture("mock_v2");
+        if (!withAnalysis)
+            message.AsObject().Remove("acousticAnalysis");
+
+        using var response = await PostAsync(message);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("decoded", (await BodyAsync(response)).GetProperty("decodeStatus").GetString());
+        Assert.Equal((1L, 1L, 1L, 2L), await CountsAsync());
+    }
+
+    [Fact]
+    public async Task Failed_analysis_keeps_the_message_and_its_decode_status()
+    {
+        var message = Fixture("mock_v2");
+        message["acousticAnalysis"] = new JsonObject
+        {
+            ["analyzerVersion"] = 1, ["status"] = "failed", ["errorCode"] = "analyzer_error", ["features"] = null,
+        };
+
+        using var response = await PostAsync(message);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("decoded", (await BodyAsync(response)).GetProperty("decodeStatus").GetString());
+        Assert.Equal((1L, 1L, 1L, 2L), await CountsAsync());
+    }
 
     [Theory]
     [MemberData(nameof(BrokenContracts))]
@@ -263,6 +299,7 @@ public sealed class IngestApiTests(PostGisFixture pg) : ApiTestBase(pg)
             """);
         var failed = Fixture("mock_v2");
         failed.AsObject().Remove("decoded");
+        failed.AsObject().Remove("acousticAnalysis");
         failed["decodeError"] = new JsonObject { ["decoderVersion"] = "mvp-kineis-v2/2", ["message"] = "new rule" };
 
         using var response = await PostAsync(failed);
@@ -278,6 +315,7 @@ public sealed class IngestApiTests(PostGisFixture pg) : ApiTestBase(pg)
         var (raw, _) = Ids(await BodyAsync(first));
         var failed = Fixture("mock_v2");
         failed.AsObject().Remove("decoded");
+        failed.AsObject().Remove("acousticAnalysis");
         failed["decodeError"] = new JsonObject { ["decoderVersion"] = "mvp-kineis-v2/2", ["message"] = "new rule" };
 
         using var response = await PostAsync(failed);

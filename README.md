@@ -158,7 +158,7 @@ Rules:
 
 | Fixture | What it shows |
 |---|---|
-| `mock_v2.json` | Synthetic (`simulated: true`) protocol v2 acoustic payload with a dual impulse block, Kinéis metadata and `null` for values the decoder cannot determine. |
+| `mock_v2.json` | Synthetic (`simulated: true`) protocol v2 acoustic payload with a dual impulse block, Kinéis metadata, `null` for values the decoder cannot determine and the optional `acousticAnalysis` result. |
 | `demo_sketch.json` | Packet in `demo_sketch` format: raw payload only, no `decoded` part. |
 | `decode_error.json` | Correctly delivered v2 message the decoder rejected: original `rawPayload` plus `decodeError`. |
 
@@ -166,6 +166,30 @@ Rules:
 - `rawPayload` is the asset value exactly as the platform delivered it (the content of `value` on MQTT or `data` on HTTP history), so both transports produce the same message.
 - With `payloadFormat: v2` exactly one of `decoded` / `decodeError` is present. `demo_sketch` has neither.
 - The measurement interval (`decoded.interval`) is separate from the platform time (`platformAt`). Levels and spectral shares are raw codes. Field suffixes `Ms` and `Hz` give units where the decoder defines them.
+
+#### Optional `acousticAnalysis`
+
+An acoustic v2 message (`decoded.sensorType` 0) may carry the result of the external analyzer, computed by the collector from `decoded`. Messages without it are still accepted; `demo_sketch`, decode errors and other sensor types never carry it.
+
+```json
+"acousticAnalysis": { "analyzerVersion": 1, "status": "ok", "features": { "peakContrast": 170, ... } }
+"acousticAnalysis": { "analyzerVersion": 1, "status": "failed", "errorCode": "invalid_input", "features": null }
+```
+
+- `analyzerVersion` is an integer >= 1; a higher number is newer. `status` is `ok` (with `features`) or `failed` (short `errorCode` matching `^[a-z][a-z0-9_]{0,63}$`, `features: null`). A failed analysis never changes the decode status. `stale` is a stored status set by the API only and is rejected on ingest.
+- `features` holds exactly these values; `null` means unknown and is never replaced with 0. Levels are uncalibrated codes 0..255 without a unit; only times (`Ms`) and frequencies (`Hz`) carry units.
+
+| Feature | Meaning |
+|---|---|
+| `peakContrast` | `peakLevel - max(startLevel, endLevel)`, level codes |
+| `peakPositionRatio` | `peakOffsetMs` / interval length, 0..1 |
+| `widthAsymmetryMs` | `abs(widthLeftMs - widthRightMs)`; `null` if either width is undefined |
+| `impulseCount` | number of listed impulses; `null` for a periodic block, whose impulses are not listed in `decoded.impulses` |
+| `maxImpulseLevel`, `meanImpulseLevel` | impulse peak level codes; `null` without impulses |
+| `impulseTimeSpanMs` | first to last impulse peak; `null` with fewer than two impulses |
+| `meanDominantFreqHz` | mean of the determined impulse frequencies; `null` if none is determined |
+
+`collector/tests/test_analysis_contract.py` pins which `decoded` fields the analyzer reads and their nullability, and, when the external checkout is present (`SENSOR_ANALYSIS_DIR`, default `../sensor-analysis`), checks the fixture features against the analyzer itself. Otherwise that one test is skipped with a message.
 
 The collector (`collector/`, see below) builds these messages and its tests check them against the canonical schema and fixtures here. The .NET DTO is `Cassini.Api.Ingest.IngestMessage`; `IngestContractTests` round-trips every fixture through it and rejects unknown fields.
 

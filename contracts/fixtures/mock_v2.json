@@ -139,5 +139,19 @@
         "highShare": null
       }
     ]
+  },
+  "acousticAnalysis": {
+    "analyzerVersion": 1,
+    "status": "ok",
+    "features": {
+      "peakContrast": 170,
+      "peakPositionRatio": 0.26666666666666666,
+      "widthAsymmetryMs": null,
+      "impulseCount": 2,
+      "maxImpulseLevel": 220,
+      "meanImpulseLevel": 200.0,
+      "impulseTimeSpanMs": 30400,
+      "meanDominantFreqHz": 1000.0
+    }
   }
 }
