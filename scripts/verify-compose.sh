@@ -55,6 +55,8 @@ pass "decision '$decision' (version $((version + 1))) survived down && up"
 
 echo "== 4. collector (mock mode, cassini-client from \${CASSINI_CLIENT_DIR:-../cassini-client})"
 WATER=d3e0a001-0000-4000-8000-000000000002
+# A zone has one incident: every incident of this script gets its own small civil test zone near Kyiv.
+civil_zone() { local x=$((RANDOM % 80 + 10)) y=$((RANDOM % 80 + 10)); curl -fsS -X POST "$BASE/api/zones" -H 'content-type: application/json' -d "{\"bbox\":[30.$x,50.$y,30.${x}5,50.${y}5],\"kind\":\"water\",\"observedAt\":\"2026-11-28T00:00:00Z\",\"hypothesis\":\"verify-compose civil test zone\"}" | json 'd.id'; }
 [[ "$(docker compose ps -a collector --format '{{.State}} {{.ExitCode}}')" == "exited 0" ]] || fail "collector did not exit 0"
 mock() { curl -fsS "$BASE/api/observations?simulated=true&limit=200" | json \
   'd.items.filter(o=>o.sourceSystem==="cassini-mock"&&o.deviceExternalId==="mock-device-001").length'; }
@@ -74,7 +76,7 @@ holders=$(docker compose config --format json | json \
 pass "/ingest is not reachable from outside (proxy 404, api unpublished); ATT_TOKEN only reaches collector"
 
 event=$(curl -fsS -X POST "$BASE/api/events" -H 'content-type: application/json' \
-  -d "{\"title\":\"verify-compose\",\"occurredAt\":\"2026-11-28T00:00:00Z\",\"zoneId\":\"$WATER\"}" | json 'd.id')
+  -d "{\"title\":\"verify-compose\",\"occurredAt\":\"2026-11-28T00:00:00Z\",\"zoneId\":\"$(civil_zone)\"}" | json 'd.id')
 obs=$(curl -fsS "$BASE/api/observations?simulated=true&unlinked=true&limit=1" | json 'd.items[0].id')
 curl -fsS -X PUT "$BASE/api/events/$event/observations/$obs" >/dev/null || fail "linking failed"
 docker compose down >/dev/null 2>&1
@@ -99,7 +101,7 @@ same_analysis() { curl -fsS "$BASE/api/observations/$aobs" | json \
   "(()=>{const a=d.analysis,f=require('./contracts/fixtures/mock_v2.json').acousticAnalysis;const k=Object.keys(f.features);return !!a&&a.status===f.status&&a.analyzerVersion===f.analyzerVersion&&k.length===Object.keys(a.features).length&&k.every(x=>a.features[x]===f.features[x])})()"; }
 [[ "$(same_analysis)" == true ]] || fail "GET /observations/$aobs does not return the mock_v2 analysis"
 aevent=$(curl -fsS -X POST "$BASE/api/events" -H 'content-type: application/json' \
-  -d "{\"title\":\"verify-compose analysis\",\"occurredAt\":\"2026-11-28T00:00:00Z\",\"zoneId\":\"$WATER\"}" | json 'd.id')
+  -d "{\"title\":\"verify-compose analysis\",\"occurredAt\":\"2026-11-28T00:00:00Z\",\"zoneId\":\"$(civil_zone)\"}" | json 'd.id')
 curl -fsS -X PUT "$BASE/api/events/$aevent/observations/$aobs" >/dev/null || fail "linking the analysed observation failed"
 docker compose down >/dev/null 2>&1
 docker compose up -d --wait >/dev/null 2>&1 || fail "docker compose up after down failed"
