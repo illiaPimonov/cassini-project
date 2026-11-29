@@ -1,6 +1,8 @@
 "use client";
 
 import { ZONE_STATUSES, type SortOrder, type ZoneStatus } from "@/lib/types";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Field } from "./Field";
 
 export interface Filters {
   status: ZoneStatus | "";
@@ -9,25 +11,27 @@ export interface Filters {
 
 export function ZoneFilters({ status, sort, onChange }: Filters & { onChange: (f: Filters) => void }) {
   return (
-    <div className="filters">
-      <label>
-        Status
-        <select value={status} onChange={(e) => onChange({ status: e.target.value as Filters["status"], sort })}>
-          <option value="">All statuses</option>
+    <div className="grid grid-cols-2 gap-3">
+      <Field label="Status">
+        <NativeSelect
+          className="w-full"
+          value={status}
+          onChange={(e) => onChange({ status: e.target.value as Filters["status"], sort })}
+        >
+          <NativeSelectOption value="">All statuses</NativeSelectOption>
           {ZONE_STATUSES.map((s) => (
-            <option key={s} value={s}>
+            <NativeSelectOption key={s} value={s}>
               {s}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
-      </label>
-      <label>
-        Sort
-        <select value={sort} onChange={(e) => onChange({ status, sort: e.target.value as SortOrder })}>
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
-        </select>
-      </label>
+        </NativeSelect>
+      </Field>
+      <Field label="Sort">
+        <NativeSelect className="w-full" value={sort} onChange={(e) => onChange({ status, sort: e.target.value as SortOrder })}>
+          <NativeSelectOption value="newest">Newest first</NativeSelectOption>
+          <NativeSelectOption value="oldest">Oldest first</NativeSelectOption>
+        </NativeSelect>
+      </Field>
     </div>
   );
 }

@@ -5,7 +5,10 @@ import { MapContainer, Polygon, Rectangle, TileLayer, Tooltip, useMap, useMapEve
 import type { LatLng, LatLngTuple } from "leaflet";
 import { rectangleFromCorners, type Bounds } from "@/lib/bbox";
 import { KIND_LABELS, STATUS_COLORS } from "@/lib/format";
-import type { BboxTuple, ZoneFeature } from "@/lib/types";
+import { ZONE_STATUSES, type BboxTuple, type ZoneFeature } from "@/lib/types";
+
+/** Cyan accent of the theme, used for the rectangle being drawn. */
+const DRAW_COLOR = "#22d3ee";
 
 export interface ZoneMapProps {
   zones: ZoneFeature[];
@@ -92,8 +95,25 @@ function RectangleDrawer({ active, onDrawn }: { active: boolean; onDrawn: ZoneMa
         [first.lat, first.lng],
         [cursor.lat, cursor.lng],
       ]}
-      pathOptions={{ color: "#7c3aed", dashArray: "4 4", interactive: false }}
+      pathOptions={{ color: DRAW_COLOR, dashArray: "4 4", interactive: false }}
     />
+  );
+}
+
+/** Status colors of the zone polygons, floating over the map. */
+function StatusLegend() {
+  return (
+    <div className="pointer-events-none absolute bottom-6 left-3 z-[1000] rounded-lg border border-border bg-popover/85 px-3 py-2 text-xs shadow-lg backdrop-blur-md">
+      <p className="mb-1.5 text-[0.65rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">Zone status</p>
+      <ul className="space-y-1">
+        {ZONE_STATUSES.map((s) => (
+          <li key={s} className="flex items-center gap-2 text-foreground/90">
+            <span aria-hidden="true" className="size-2.5 rounded-sm" style={{ background: STATUS_COLORS[s] }} />
+            {s}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -102,8 +122,8 @@ export function ZoneMap({ zones, selectedId, onSelect, onBoundsChange, drawMode,
   drawModeRef.current = drawMode;
 
   return (
-    <div className="map" role="region" aria-label="Map of Ukraine">
-    <MapContainer center={UKRAINE_CENTER} zoom={UKRAINE_ZOOM} className="map-inner">
+    <div className="map relative h-full w-full" role="region" aria-label="Map of Ukraine">
+    <MapContainer center={UKRAINE_CENTER} zoom={UKRAINE_ZOOM} className="map-inner h-full w-full">
       <TileLayer url={TILE_URL} attribution="&copy; OpenStreetMap contributors" />
       <BoundsReporter onBoundsChange={onBoundsChange} />
       <FocusController focus={focus} />
@@ -138,9 +158,10 @@ export function ZoneMap({ zones, selectedId, onSelect, onBoundsChange, drawMode,
         );
       })}
       {draft && (
-        <Rectangle bounds={bboxToLatLngBounds(draft)} pathOptions={{ color: "#7c3aed", dashArray: "6 4", interactive: false }} />
+        <Rectangle bounds={bboxToLatLngBounds(draft)} pathOptions={{ color: DRAW_COLOR, fillOpacity: 0.12, dashArray: "6 4", interactive: false }} />
       )}
     </MapContainer>
+    <StatusLegend />
     </div>
   );
 }

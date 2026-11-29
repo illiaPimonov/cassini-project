@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { listEvents, type EventListItem } from "@/lib/eventsApi";
 import { formatUtc } from "@/lib/format";
+import { CalendarX2, Radio } from "lucide-react";
+import { EmptyState, ErrorAlert, SkeletonLines } from "./Feedback";
+import { sectionTitle } from "./Field";
 
 type State = { status: "loading" } | { status: "loaded"; events: EventListItem[] } | { status: "error"; message: string };
 
@@ -24,23 +27,27 @@ export function ZoneEvents({ zoneId }: { zoneId: string }) {
   }, [zoneId]);
 
   return (
-    <section aria-label="Events of the zone">
-      <h3>Events</h3>
-      {state.status === "loading" && <p className="muted">Loading events…</p>}
-      {state.status === "error" && (
-        <p role="alert" className="error">
-          Could not load events. {state.message}
-        </p>
+    <section aria-label="Events of the zone" className="space-y-2">
+      <h3 className={sectionTitle}>Events</h3>
+      {state.status === "loading" && (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">Loading events…</p>
+          <SkeletonLines lines={2} />
+        </div>
       )}
+      {state.status === "error" && <ErrorAlert>Could not load events. {state.message}</ErrorAlert>}
       {state.status === "loaded" &&
         (state.events.length === 0 ? (
-          <p className="muted">No events for this zone.</p>
+          <EmptyState icon={<CalendarX2 />}>No events for this zone.</EmptyState>
         ) : (
-          <ul className="zone-events">
+          <ul className="zone-events space-y-1.5">
             {state.events.map((e) => (
-              <li key={e.id}>
-                <Link href={`/events/${e.id}`}>{e.title}</Link>
-                <span className="muted"> · {formatUtc(e.occurredAt)}</span>
+              <li key={e.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md bg-muted/30 px-2.5 py-2 text-sm">
+                <Radio aria-hidden="true" className="size-3.5 text-primary" />
+                <Link href={`/events/${e.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                  {e.title}
+                </Link>
+                <span className="text-xs text-muted-foreground tabular-nums"> · {formatUtc(e.occurredAt)}</span>
               </li>
             ))}
           </ul>

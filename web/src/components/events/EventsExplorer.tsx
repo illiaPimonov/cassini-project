@@ -22,6 +22,12 @@ import {
 import { CreateEventForm } from "./CreateEventForm";
 import { ObservationDetails } from "./ObservationDetails";
 import { ObservationList } from "./ObservationList";
+import { ChevronDown, Link2, MousePointerClick, Radio } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { EmptyState, ErrorAlert, SkeletonLines } from "../Feedback";
+import { Field } from "../Field";
 
 const UKRAINE = { west: 22, south: 44, east: 40.5, north: 52.5 };
 
@@ -119,78 +125,101 @@ export function EventsExplorer() {
   }
 
   return (
-    <main className="events-layout">
-      <aside className="sidebar">
-        <CreateEventForm zones={zones} onCreate={onCreate} />
-        {created && (
-          <p className="notice">
-            Event created. <Link href={`/events/${created.id}`}>Open {created.title}</Link>
-          </p>
-        )}
-        <label>
-          Show
-          <select value={filterKey} onChange={(e) => setFilterKey(e.target.value)}>
-            {Object.entries(FILTERS).map(([key, f]) => (
-              <option key={key} value={key}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {loadError && (
-          <p role="alert" className="error">
-            {loadError}
-          </p>
-        )}
-        {items === null && !loadError && <p className="muted">Loading…</p>}
-        {items && <ObservationList items={items} eventTitles={eventTitles} selectedId={selectedId} onSelect={open} />}
-        {nextCursor && (
-          <button type="button" onClick={() => loadList(filterKey, nextCursor)}>
-            Load more
-          </button>
-        )}
-      </aside>
-
-      <section className="detail" aria-label="Selected observation">
-        {!selected && <p className="muted">Select an observation to see its packet and features.</p>}
-        {selected && (
-          <div className="card">
-            <h2>Observation</h2>
-            <p data-testid="observation-event">
-              Event:{" "}
-              {selected.eventId ? (
-                <Link href={`/events/${selected.eventId}`}>{eventTitles[selected.eventId] ?? selected.eventId}</Link>
-              ) : (
-                <span className="muted">{NO_EVENT}</span>
-              )}
+    <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-5 sm:px-6 sm:py-6">
+      <header className="space-y-1.5">
+        <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+          <Radio aria-hidden="true" className="size-5 text-primary" />
+          Events and observations
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          Test events and the acoustic sensor packets linked to them. All data is synthetic.
+        </p>
+      </header>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)]">
+        <aside className="space-y-4">
+          <CreateEventForm zones={zones} onCreate={onCreate} />
+          {created && (
+            <p className="notice rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-200">
+              Event created.{" "}
+              <Link href={`/events/${created.id}`} className="font-medium text-primary underline underline-offset-4">
+                Open {created.title}
+              </Link>
             </p>
-            {!selected.eventId && (
-              <div className="link-control">
-                <label>
-                  Event
-                  <select value={target} onChange={(e) => setTarget(e.target.value)}>
-                    <option value="">Choose an event…</option>
-                    {events.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button type="button" onClick={linkSelected} disabled={!target}>
-                  Link to event
-                </button>
+          )}
+          <Card size="sm" className="gap-3 px-3">
+            <Field label="Show">
+              <NativeSelect className="w-full" value={filterKey} onChange={(e) => setFilterKey(e.target.value)}>
+                {Object.entries(FILTERS).map(([key, f]) => (
+                  <NativeSelectOption key={key} value={key}>
+                    {f.label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            {loadError && <ErrorAlert>{loadError}</ErrorAlert>}
+            {items === null && !loadError && (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">Loading…</p>
+                <SkeletonLines lines={4} className="[&>*]:h-12 [&>*]:w-full" />
               </div>
             )}
-            {linkError && (
-              <p role="alert" className="error">
-                {linkError}
-              </p>
+            {items && <ObservationList items={items} eventTitles={eventTitles} selectedId={selectedId} onSelect={open} />}
+            {nextCursor && (
+              <Button type="button" variant="outline" className="w-full" onClick={() => loadList(filterKey, nextCursor)}>
+                <ChevronDown aria-hidden="true" />
+                Load more
+              </Button>
             )}
-            <ObservationDetails observation={selected} />
-          </div>
-        )}
-      </section>
+          </Card>
+        </aside>
+
+        <section className="detail min-w-0" aria-label="Selected observation">
+          {!selected && (
+            <EmptyState icon={<MousePointerClick />} className="min-h-40 justify-center">
+              Select an observation to see its packet and features.
+            </EmptyState>
+          )}
+          {selected && (
+            <Card className="gap-4 p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className="text-base font-semibold">Observation</h2>
+                  <p data-testid="observation-event" className="text-sm">
+                    Event:{" "}
+                    {selected.eventId ? (
+                      <Link href={`/events/${selected.eventId}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                        {eventTitles[selected.eventId] ?? selected.eventId}
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">{NO_EVENT}</span>
+                    )}
+                  </p>
+                </div>
+                {!selected.eventId && (
+                  <div className="link-control flex flex-wrap items-end gap-2">
+                    <Field label="Event" className="min-w-56">
+                      <NativeSelect className="w-full" value={target} onChange={(e) => setTarget(e.target.value)}>
+                        <NativeSelectOption value="">Choose an event…</NativeSelectOption>
+                        {events.map((e) => (
+                          <NativeSelectOption key={e.id} value={e.id}>
+                            {e.title}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    <Button type="button" onClick={linkSelected} disabled={!target}>
+                      <Link2 aria-hidden="true" />
+                      Link to event
+                    </Button>
+                  </div>
+                )}
+              </div>
+              {linkError && <ErrorAlert>{linkError}</ErrorAlert>}
+              <ObservationDetails observation={selected} />
+            </Card>
+          )}
+        </section>
+      </div>
     </main>
   );
 }
