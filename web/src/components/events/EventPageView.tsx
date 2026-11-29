@@ -6,6 +6,7 @@ import { getZone } from "@/lib/api";
 import { getEvent, getObservation, type EventCard, type ObservationDetail } from "@/lib/eventsApi";
 import type { ZoneDetail } from "@/lib/types";
 import { ZoneMiniMapLazy } from "../ZoneMiniMapLazy";
+import { ScenePreviews } from "../ScenePreviews";
 import { sectionTitle } from "../Field";
 import { EventCardView } from "./EventCardView";
 import { ArrowLeft } from "lucide-react";
@@ -57,6 +58,7 @@ export function EventPageView({ id }: { id: string }) {
         <section aria-label="Zone map" className="space-y-2">
           <h2 className={sectionTitle}>Zone on the map</h2>
           <ZoneMiniMapLazy zoneId={zone.id} geometry={zone.geometry} />
+          {zone.properties.provenance && <ScenePreviews provenance={zone.properties.provenance} />}
         </section>
       )}
       {card && <EventCardView card={card} details={details} />}

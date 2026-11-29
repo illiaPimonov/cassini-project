@@ -54,6 +54,25 @@ describe("EventPageView", () => {
     expect(vi.mocked(getZone)).toHaveBeenCalledWith("z1", expect.any(AbortSignal));
   });
 
+  it("shows the before and after previews of the incident zone", async () => {
+    const zone = { id: "z1", href: "/zones/z1", kind: "water", status: "pending", hypothesis: "h", isDemo: false, version: 1 };
+    vi.mocked(getEvent).mockResolvedValue(eventCard("e1", { title: "Incident 1a2b3c4d", zone }));
+    vi.mocked(getZone).mockResolvedValue(
+      detail("z1", {
+        provenance: {
+          source: "earth-search", sceneIds: ["S2B_A", "S2B_A_SIMULATED"], dates: ["2025-06-09T08:47:34Z", "2025-06-09T08:47:34Z"],
+          synthetic: true, sourceSceneId: "S2B_A",
+          previews: { before: "/demo/sentinel2/crimea-04/before.png", after: "/demo/sentinel2/crimea-04/after.png" },
+        },
+      }),
+    );
+
+    render(<EventPageView id="e1" />);
+
+    const previews = await screen.findByRole("region", { name: "Before and after" });
+    expect(previews.querySelectorAll("img")).toHaveLength(2);
+  });
+
   it("has no mini-map for an incident without a zone", async () => {
     vi.mocked(getEvent).mockResolvedValue(eventCard("e2", { title: "Field test" }));
 

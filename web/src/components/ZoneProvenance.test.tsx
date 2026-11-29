@@ -42,4 +42,15 @@ describe("ZoneProvenance", () => {
 
     expect(screen.getByTestId("copernicus-attribution")).toHaveTextContent("Contains modified Copernicus Sentinel data 2025");
   });
+
+  it("shows the before and after previews when the zone has them", () => {
+    render(
+      <ZoneProvenance
+        provenance={{ ...real, synthetic: true, previews: { before: "/demo/sentinel2/crimea-01/before.png", after: "/demo/sentinel2/crimea-01/after.png" } }}
+      />,
+    );
+
+    expect(screen.getByRole("region", { name: "Before and after" })).toBeInTheDocument();
+    expect(screen.getAllByRole("img")).toHaveLength(2);
+  });
 });

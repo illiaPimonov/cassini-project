@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MapContainer, Polygon, Rectangle, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
+import { CircleMarker, MapContainer, Polygon, Rectangle, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import type { LatLng, LatLngTuple } from "leaflet";
 import { rectangleFromCorners, type Bounds } from "@/lib/bbox";
+import { polygonBounds } from "@/lib/geometry";
 import { KIND_LABELS, STATUS_COLORS } from "@/lib/format";
 import { ZONE_STATUSES, type BboxTuple, type ZoneFeature } from "@/lib/types";
 
@@ -100,6 +101,44 @@ function RectangleDrawer({ active, onDrawn }: { active: boolean; onDrawn: ZoneMa
   );
 }
 
+/** Below this size on screen (px) a zone also gets a marker, so small zones stay visible when zoomed out. */
+const SMALL_ZONE_PX = 6;
+
+/** A marker at the centre of every zone that is too small to see as a polygon at the current zoom. */
+function SmallZoneMarkers({ zones, selectedId, onSelect, drawMode }: {
+  zones: ZoneFeature[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  drawMode: { current: boolean };
+}) {
+  const map = useMap();
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  return (
+    <>
+      {zones.map((z) => {
+        const [[s, w], [n, e]] = polygonBounds(z.geometry);
+        const a = map.project([s, w], zoom);
+        const b = map.project([n, e], zoom);
+        if (Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) >= SMALL_ZONE_PX) return null;
+        const color = STATUS_COLORS[z.properties.status];
+        return (
+          <CircleMarker
+            key={`${z.id}:${z.properties.version}:${z.id === selectedId}`}
+            center={[(s + n) / 2, (w + e) / 2]}
+            radius={z.id === selectedId ? 8 : 6}
+            className={`zone-marker zone-marker-${z.id}`}
+            pathOptions={{ color, fillColor: color, fillOpacity: 0.7, weight: 2 }}
+            eventHandlers={{ click: () => !drawMode.current && onSelect(z.id) }}
+          >
+            <Tooltip>{KIND_LABELS[z.properties.kind]} · {z.properties.status}</Tooltip>
+          </CircleMarker>
+        );
+      })}
+    </>
+  );
+}
+
 /** Status colors of the zone polygons, floating over the map. */
 function StatusLegend() {
   return (
@@ -157,6 +196,7 @@ export function ZoneMap({ zones, selectedId, onSelect, onBoundsChange, drawMode,
           </Polygon>
         );
       })}
+      <SmallZoneMarkers zones={zones} selectedId={selectedId} onSelect={onSelect} drawMode={drawModeRef} />
       {draft && (
         <Rectangle bounds={bboxToLatLngBounds(draft)} pathOptions={{ color: DRAW_COLOR, fillOpacity: 0.12, dashArray: "6 4", interactive: false }} />
       )}

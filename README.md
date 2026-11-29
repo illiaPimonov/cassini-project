@@ -146,6 +146,22 @@ Per incident 1-3 synthetic v2 packets (`sentinel_demo/sound.py`), devices `senso
 
 Zones and incidents are created with client ids (new -> 201, same content -> 200, other content -> 409), each observation has a deterministic ingest key (device + platform time), and linking is idempotent. Two runs, and a rerun after a run stopped after the zone, the incident or the sound, end with exactly 10 zones, 10 incidents and 20 linked observations (`sentinel-demo/tests/test_demo_integration.py`, `scripts/verify-compose.sh` step 5b).
 
+### Stage 5-6 test results (2026-11-29)
+
+| Suite | Command | Result |
+|---|---|---|
+| .NET unit | `dotnet test api/tests/Cassini.Api.UnitTests` | 237 passed |
+| .NET integration (Testcontainers PostGIS) | `dotnet test api/tests/Cassini.Api.IntegrationTests` | 235 passed (incl. one incident per zone, 409, concurrent creates) |
+| Web unit (Vitest) | `cd web && npx vitest run` | 137 passed (incl. the Cyrillic scan of web sources) |
+| Playwright, local backend (runs `next build`) | `cd web && npx playwright test` | 13 passed (incl. `crimea.spec.ts`) |
+| sentinel-demo (Python 3.12) with a real API + collector | `SENTINEL_API_URL_E2E=... SENTINEL_DATABASE_URL_E2E=... SENTINEL_COLLECTOR=... pytest -q tests` | 60 passed: two runs, runs stopped after zone / incident / sound, and reset each end with 10 zones, 10 incidents, 20 observations |
+| Playwright `crimea.spec.ts` against Compose | `E2E_BASE_URL=http://localhost:3000 E2E_SENTINEL="docker compose --profile sentinel run --rm -T sentinel-demo" npx playwright test e2e/crimea.spec.ts` | 2 passed |
+| Compose, by hand | two runs, `docker compose down && docker compose up`, a third run | identical results; 10 zones, 10 incidents, 20 observations; links survive; previews served with 200 |
+| Compose script | `scripts/verify-compose.sh` | **not passed**: stopped at step 2 because the local Compose database had no seed demo zones (they had been deleted before this stage); steps 3-6 did not run |
+| Cyrillic | `grep -rnP '[\x{0400}-\x{04FF}]' api/src web/src web/app web/e2e sentinel-demo/sentinel_demo sentinel-demo/tests demo collector/cassini_collector docker-compose.yml README.md` | no matches |
+
+**Checked in a browser.** Only headless Chromium (Playwright) against the Compose stack with real OpenStreetMap tiles, using screenshots: `/` opens on Crimea with ten zones (each with a marker, since the ~1 km polygons are a few pixels at that zoom); a zone card shows the simulation label, the scene ids, the before/after previews (both loaded, 512 px), the incident `Incident <8 hex>` and its acoustic observations; the incident page shows the mini-map with the polygon, the previews, the note and the Acoustic section with features, analysis and impulses; `/incidents` lists the incidents. No product text contains Cyrillic; the only Cyrillic on screen is place names drawn in the OpenStreetMap tiles. Nothing was checked by hand in a desktop browser.
+
 ### Stage 3 test results (2026-11-29)
 
 | Suite | Command | Result |

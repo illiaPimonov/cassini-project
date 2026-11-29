@@ -57,13 +57,27 @@ function runDemo(): DemoResult | null {
   return (demo = JSON.parse(out.trim().split("\n").at(-1)!));
 }
 
+/** Both preview images are shown and actually loaded (no empty or broken pictures). */
+async function expectPreviews(scope: ReturnType<Page["locator"]>, caseId: string) {
+  const previews = scope.getByRole("region", { name: "Before and after" });
+  for (const role of ["before", "after"]) {
+    const img = previews.locator(`img[src="/demo/sentinel2/${caseId}/${role}.png"]`);
+    await expect(img).toBeVisible();
+    await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(512);
+  }
+}
+
 /** All product text is English. */
 async function expectNoCyrillic(page: Page) {
   expect(await page.locator("body").innerText()).not.toMatch(new RegExp("[\\u0400-\\u04FF]"));
 }
 
 async function expectIncidentPage(page: Page, c: DemoCase) {
-  await expect(page.getByRole("region", { name: "Zone map" }).locator(`path.zone-${c.zoneId}`)).toBeAttached();
+  const zoneMap = page.getByRole("region", { name: "Zone map" });
+  await expect(zoneMap.locator(`path.zone-${c.zoneId}`)).toBeVisible();
+  await expectPreviews(zoneMap, c.case);
+  await expect(zoneMap.getByTestId("preview-attribution")).toContainText("Contains modified Copernicus Sentinel data 2025");
+  await expect(zoneMap).toContainText(SIMULATED);
   const card = page.locator("article.event-card");
   await expect(card.getByRole("heading", { name: TITLE })).toHaveText(c.incident);
   await expect(card).toContainText("acoustic sensors dispatched to the zone");
@@ -91,6 +105,8 @@ test.describe("Crimea demo", () => {
     const list = page.getByRole("list", { name: "Zones in view" });
     for (const c of d!.cases) {
       await expect(page.locator(`path.zone-${c.zoneId}`)).toBeAttached();
+      // ~1 km zones are a few pixels at the overview zoom: each one also has a visible marker.
+      await expect(page.locator(`path.zone-marker-${c.zoneId}`)).toBeVisible();
       await expect(list.locator(`[data-zone-id="${c.zoneId}"]`)).toBeVisible();
     }
     expect(tileRequests.length).toBeGreaterThan(0);
@@ -107,6 +123,7 @@ test.describe("Crimea demo", () => {
     await expect(zoneCard.getByTestId("simulation-note")).toHaveText(SIMULATED);
     await expect(zoneCard.getByRole("region", { name: "Image provenance" })).toContainText(c.sceneIds[0]);
     await expect(zoneCard.getByTestId("copernicus-attribution")).toContainText("Contains modified Copernicus Sentinel data");
+    await expectPreviews(zoneCard, c.case);
     const sounds = zoneCard.getByRole("region", { name: "Acoustic observations" });
     await expect(sounds.getByRole("listitem")).toHaveCount(c.observationIds.length);
     const incident = zoneCard.getByRole("region", { name: "Incident of the zone" });

@@ -37,6 +37,13 @@ export interface ZoneProvenanceInfo {
   synthetic: boolean;
   algorithmVersion?: number;
   attribution?: string;
+  /** Case of a multi-case demo (e.g. crimea-04) and its place name. */
+  case?: string;
+  place?: string;
+  /** Real frame the simulated "after" frame was copied from. */
+  sourceSceneId?: string;
+  /** Web paths of the true-colour previews. */
+  previews?: { before: string; after: string };
 }
 
 export interface ZoneFeature {
