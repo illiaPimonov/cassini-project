@@ -82,3 +82,20 @@ test("shows saved acoustic features and analysis for the 09:50 demo observation"
   await expect(row.getByTestId("analysis-status")).toHaveText("ok");
   await expect(row.getByTestId("analysis-peakContrast")).toHaveText("170");
 });
+
+test("opens acoustic analysis on the map and switches observations without leaving it", async ({ page }) => {
+  await page.goto("/");
+  await polygon(page, 1).click();
+  const panel = observations(page).getByRole("region", { name: "Подробности наблюдения" });
+  await expect(panel.getByTestId("analysis-peakContrast")).toHaveText("170", { timeout: 5000 });
+  await expect(panel.locator('[data-observation-id$="000000000003"]')).toHaveCount(1);
+
+  await observations(page).getByRole("button", { name: /Дождь/ }).click();
+  await expect(panel.locator('[data-observation-id$="000000000001"]')).toHaveCount(1);
+  await expect(panel.getByTestId("feature-peakLevel")).toHaveText("200");
+  await expect(page).toHaveURL("/");
+
+  await polygon(page, 10).click();
+  await expect(observations(page)).toContainText("Нет звуковых наблюдений.");
+  await expect(panel).toHaveCount(0);
+});

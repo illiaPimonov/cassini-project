@@ -104,6 +104,9 @@ button[aria-pressed="true"] { background: #ede9fe; border-color: #7c3aed; }
 .observation-list { list-style: none; padding: 0; margin: 8px 0; }
 .observation-list button { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left; padding: 6px 8px; margin: 2px 0; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; }
 .observation-list button[aria-pressed="true"] { border-color: #2563eb; background: #eff6ff; }
+.observation-meta { grid-column: 1 / -1; }
+.zone-observation-details { overflow-x: auto; }
+.zone-observation-details dd { overflow-wrap: anywhere; }
 .badge-synthetic { background: #e0e7ff; color: #3730a3; }
 .badge-real { background: #dcfce7; color: #166534; }
 .observation section { margin-top: 8px; }
